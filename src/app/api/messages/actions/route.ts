@@ -7,10 +7,11 @@ import {
 	undoMessageActionForUser,
 } from "@/lib/messages/actions/service";
 import type { MessageActionInput } from "@/lib/messages/actions/types";
+import { withConnectedSync } from "@/lib/connections/route-trigger";
 
 type ActionRequest = (Partial<MessageActionInput> & { op?: "apply" | "undo"; token?: string }) | null;
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
 	const env = getEnv();
 	const user = await getCurrentUser(env, request);
 	if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -42,3 +43,5 @@ export async function POST(request: Request) {
 		throw error;
 	}
 }
+
+export const POST = withConnectedSync(handlePost);

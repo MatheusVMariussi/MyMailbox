@@ -9,13 +9,14 @@ import { getMailboxAccessLevel } from "@/lib/mailboxes/access";
 import { isPermanentDeleteFolder } from "../bulk/utils";
 import type { EmptyFolderPayload } from "./types";
 import { EMPTY_FOLDER_BATCH_SIZE } from "./utils";
+import { withConnectedSync } from "@/lib/connections/route-trigger";
 
 /**
  * Permanently delete everything in a mailbox's Trash or Spam. Work is done in
  * batches so a large folder stays within one Worker invocation's limits; the
  * response reports what is left and the client calls again until it is zero.
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
 	const env = getEnv();
 	const user = await getCurrentUser(env, request);
 	if (!user) {
@@ -44,3 +45,5 @@ export async function POST(request: Request) {
 
 	return NextResponse.json({ ok: true, deleted, remaining: left?.n ?? 0 });
 }
+
+export const POST = withConnectedSync(handlePost);

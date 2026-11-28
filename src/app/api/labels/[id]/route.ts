@@ -7,9 +7,10 @@ import { deleteLabel, LabelError, updateLabel } from "@/lib/labels/service";
 import { labelUpdateSchema } from "@/lib/validators";
 import { getLabelAccess } from "../utils";
 import type { LabelRouteParams } from "./types";
+import { withConnectedSync } from "@/lib/connections/route-trigger";
 
 /** Rename or recolor a label. */
-export async function PATCH(request: Request, { params }: LabelRouteParams) {
+async function handlePatch(request: Request, { params }: LabelRouteParams) {
 	const { id } = await params;
 	const env = getEnv();
 	const auth = await requireSessionUser(env, request);
@@ -32,7 +33,7 @@ export async function PATCH(request: Request, { params }: LabelRouteParams) {
  * Removes the label from its messages (never the messages) and then the label. A large label is
  * emptied in bounded steps: `done: false` means call again.
  */
-export async function DELETE(request: Request, { params }: LabelRouteParams) {
+async function handleDelete(request: Request, { params }: LabelRouteParams) {
 	const { id } = await params;
 	const env = getEnv();
 	const auth = await requireSessionUser(env, request);
@@ -43,3 +44,7 @@ export async function DELETE(request: Request, { params }: LabelRouteParams) {
 	const result = await deleteLabel(db, id);
 	return NextResponse.json({ ok: true, ...result });
 }
+
+export const PATCH = withConnectedSync(handlePatch);
+
+export const DELETE = withConnectedSync(handleDelete);

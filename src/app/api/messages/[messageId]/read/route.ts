@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { getEnv } from "@/lib/cloudflare";
 import { getCurrentUser } from "@/lib/auth/cookies";
 import { markMessageAsReadForUser } from "@/lib/user";
+import { withConnectedSync } from "@/lib/connections/route-trigger";
 
-export async function POST(
+async function handlePost(
 	request: Request,
 	{ params }: { params: Promise<{ messageId: string }> },
 ) {
@@ -21,3 +22,5 @@ export async function POST(
 
 	return NextResponse.json({ success: true });
 }
+
+export const POST = withConnectedSync(handlePost);

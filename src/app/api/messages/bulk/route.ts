@@ -20,6 +20,7 @@ import {
 } from "./utils";
 import { readJsonObject } from "@/lib/http/request";
 import { applyMessageActionForUser, MessageActionError } from "@/lib/messages/actions/service";
+import { withConnectedSync } from "@/lib/connections/route-trigger";
 
 const MAX_BULK_MESSAGES = 5000;
 const MESSAGE_ID_CHUNK = 90;
@@ -52,7 +53,7 @@ function selectMessageChunk(db: AppDatabase, chunk: string[]) {
 		.where(inArray(messages.id, chunk));
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
 	const env = getEnv();
 	const user = await getCurrentUser(env, request);
 	if (!user) {
@@ -157,3 +158,5 @@ export async function POST(request: Request) {
 
 	return NextResponse.json({ ok: true });
 }
+
+export const POST = withConnectedSync(handlePost);

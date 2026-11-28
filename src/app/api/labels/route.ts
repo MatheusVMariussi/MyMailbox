@@ -6,6 +6,7 @@ import { readJsonObject } from "@/lib/http/request";
 import { createLabel, LabelError, listLabels } from "@/lib/labels/service";
 import { getMailboxAccessLevel, listAccessibleMailboxIds } from "@/lib/mailboxes/access";
 import { labelSchema } from "@/lib/validators";
+import { withConnectedSync } from "@/lib/connections/route-trigger";
 
 /** Labels of one mailbox (`mailboxId`), or of every mailbox the user can read. */
 export async function GET(request: Request) {
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
 	return NextResponse.json({ labels: await listLabels(db, await listAccessibleMailboxIds(db, auth.user)) });
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
 	const env = getEnv();
 	const auth = await requireSessionUser(env, request);
 	if (auth.error) return auth.error;
@@ -45,3 +46,5 @@ export async function POST(request: Request) {
 		throw error;
 	}
 }
+
+export const POST = withConnectedSync(handlePost);

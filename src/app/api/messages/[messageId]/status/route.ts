@@ -5,8 +5,9 @@ import { updateMessageStatusForUser } from "@/lib/user";
 import type { MessageStatusPayload } from "./types";
 import { isAllowedMessageStatus } from "./utils";
 import { readJsonObject } from "@/lib/http/request";
+import { withConnectedSync } from "@/lib/connections/route-trigger";
 
-export async function POST(
+async function handlePost(
 	request: Request,
 	{ params }: { params: Promise<{ messageId: string }> },
 ) {
@@ -30,3 +31,5 @@ export async function POST(
 
 	return NextResponse.json({ success: true });
 }
+
+export const POST = withConnectedSync(handlePost);

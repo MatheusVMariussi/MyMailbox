@@ -38,6 +38,9 @@ import { runFollowUpReminders } from "./src/lib/follow-ups/service";
 import { runPromotionsBackfill } from "@/lib/promotions/backfill";
 import { runCalendarReminders } from "./src/lib/calendar/reminders";
 import { runDeliverabilityDaily } from "./src/lib/deliverability/daily";
+import { isConnectedSyncMessage } from "./src/lib/connections/sync-queue";
+import { enqueueDueConnectedSyncs, runConnectedSync } from "./src/lib/connections/sync";
+import { isMissingTableError } from "./src/lib/database-errors";
 import { guardMtaStsHost, isMtaStsHost } from "./src/lib/deliverability/mta-sts";
 export { RealtimeHub } from "./src/lib/realtime/hub";
 
@@ -147,6 +150,8 @@ export default {
 					await processInboundMessage(env, msg.body, { reportBudget });
 				} else if (isWebhookRetryMessage(msg.body)) {
 					await processWebhookRetry(env, msg.body as WebhookRetryMessage);
+				} else if (isConnectedSyncMessage(msg.body)) {
+					await runConnectedSync(env, msg.body.accountId);
 				} else if (typeof msg.body === "object" && msg.body !== null && (msg.body as { kind?: unknown }).kind === "email.scheduled") {
 					await processOutboundQueue(env, msg.body as OutboundQueueMessage);
 				} else {
@@ -173,6 +178,10 @@ export default {
 		ctx.waitUntil(runCalendarReminders(env, new Date(controller.scheduledTime)));
 		ctx.waitUntil(runPromotionsBackfill(env, new Date(controller.scheduledTime)).catch((error) => console.error("Promotions backfill failed", error)));
 		ctx.waitUntil(pruneExpiredMessageActionUndoClaims(env, new Date(controller.scheduledTime)));
+		// Connected accounts (Gmail): one sync run each. Nothing to do before migration 0003.
+		ctx.waitUntil(enqueueDueConnectedSyncs(env).catch((error) => {
+			if (!isMissingTableError(error)) console.error("Connected account sync scheduling failed", error);
+		}));
 		if (controller.cron === "0 2 * * *") ctx.waitUntil(runAccountRetention(env, new Date(controller.scheduledTime)));
 		if (controller.cron === "0 2 * * *") ctx.waitUntil(purgeExpiredAuthRows(env, new Date(controller.scheduledTime)));
 		if (controller.cron === "0 2 * * *") ctx.waitUntil(runJmapChangeRetention(env, new Date(controller.scheduledTime)));

@@ -1,4 +1,4 @@
-import { and, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
 import { connectedAccounts } from "@/db/schema";
 import { isMissingTableError } from "@/lib/database-errors";
@@ -37,6 +37,23 @@ export async function requestConnectedSync(env: CloudflareEnv, mailboxIds: (stri
 		await Promise.all(accounts.map((account) => enqueueConnectedSync(env, account.id)));
 	} catch (error) {
 		// Before migration 0003 there is nothing connected to sync.
+		if (!isMissingTableError(error)) console.error("Requesting a connected sync failed", error);
+	}
+}
+
+/**
+ * The cheap trigger the mail-changing routes call: a sync run of each of the user's connected accounts,
+ * a few seconds out so a burst of clicks lands in one run (the lease turns the others away). Shared
+ * connected mailboxes changed by someone else wait for the five-minute cron.
+ */
+export async function requestConnectedSyncForUser(env: CloudflareEnv, userId: string, delaySeconds = 3): Promise<void> {
+	try {
+		const accounts = await getDb(env)
+			.select({ id: connectedAccounts.id })
+			.from(connectedAccounts)
+			.where(and(eq(connectedAccounts.userId, userId), inArray(connectedAccounts.status, ["importing", "active"])));
+		await Promise.all(accounts.map((account) => enqueueConnectedSync(env, account.id, delaySeconds)));
+	} catch (error) {
 		if (!isMissingTableError(error)) console.error("Requesting a connected sync failed", error);
 	}
 }

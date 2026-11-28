@@ -9,6 +9,7 @@ import { processRequest, sessionState, validateRequest } from "./processor";
 import { buildSession } from "./session";
 import { getEmailState, getMailboxState } from "./state";
 import type { JmapContext } from "./types";
+import { requestConnectedSyncForUser } from "@/lib/connections/sync-queue";
 
 const JSON_HEADERS = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...corsHeaders() };
 
@@ -16,6 +17,8 @@ const JSON_HEADERS = { "Content-Type": "application/json; charset=utf-8", "Cache
  * Entry point for every /jmap/* path and /.well-known/jmap. Returns null for
  * paths it does not own so the caller can fall through.
  */
+const WRITE_METHODS = new Set(["Email/set", "Email/import", "Mailbox/set"]);
+
 export async function handleJmapRequest(request: Request, env: CloudflareEnv): Promise<Response | null> {
 	const url = new URL(request.url);
 	let path = url.pathname;
@@ -61,7 +64,10 @@ export async function handleJmapRequest(request: Request, env: CloudflareEnv): P
 			return problemResponse("notJSON", 400, "Body is not valid JSON");
 		}
 		try {
-			const response = await processRequest(ctx, validateRequest(body));
+			const jmapRequest = validateRequest(body);
+			const response = await processRequest(ctx, jmapRequest);
+			// A JMAP client changing mail of a connected (Gmail) mailbox: reach Gmail soon, not at the next tick.
+			if (jmapRequest.methodCalls.some(([name]) => WRITE_METHODS.has(name))) await requestConnectedSyncForUser(env, ctx.accountId);
 			return new Response(JSON.stringify(response), { headers: JSON_HEADERS });
 		} catch (error) {
 			if (error instanceof JmapError) return problemResponse(error.type, 400, error.message, error.extra);

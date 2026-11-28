@@ -6,8 +6,9 @@ import { getCurrentUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { isOthersDraft } from "@/lib/email/draft-access";
 import { getMailboxAccessLevel } from "@/lib/mailboxes/access";
+import { withConnectedSync } from "@/lib/connections/route-trigger";
 
-export async function POST(
+async function handlePost(
 	_request: Request,
 	{ params }: { params: Promise<{ messageId: string }> },
 ) {
@@ -33,3 +34,5 @@ export async function POST(
 	await db.update(messages).set({ starred }).where(eq(messages.id, message.id));
 	return NextResponse.json({ starred });
 }
+
+export const POST = withConnectedSync(handlePost);

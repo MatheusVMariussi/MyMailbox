@@ -16,6 +16,8 @@ const mocks = {
 	"@/lib/auth/cookies": "export async function getCurrentUser(){return {id:'u1'}}",
 	"@/lib/cloudflare": "export function getEnv(){return {}}",
 	"@/lib/mailboxes/access": "export async function getMailboxAccessLevel(){return globalThis.__access}",
+	// The connected-account trigger after a change is covered by its own tests.
+	"@/lib/connections/route-trigger": "export function withConnectedSync(handler){return handler}",
 };
 await build({
 	entryPoints: [join(root, "src/app/api/messages/[messageId]/star/route.ts")],
