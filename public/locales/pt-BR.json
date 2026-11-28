@@ -2168,6 +2168,8 @@
 	"settings.nav.projects": "Projetos",
 	"account.allInboxes": "Todas as caixas",
 	"account.allInboxesHint": "Todas as caixas de e-mail numa lista só",
+	"account.switchInbox": "Trocar de caixa, mostrando {name}",
+	"account.unreadCount": "{count} não lidas",
 	"projects.title": "Projetos",
 	"projects.description": "Um projeto é uma identidade com nome e cor que fica com domínios inteiros ou endereços específicos. O e-mail entregue a eles ganha o ponto colorido do projeto na caixa unificada, a barra lateral filtra por projeto e as respostas saem do endereço que recebeu o e-mail.",
 	"projects.manage": "Gerenciar projetos",

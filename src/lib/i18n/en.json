@@ -2155,6 +2155,8 @@
 	"settings.nav.projects": "Projects",
 	"account.allInboxes": "All inboxes",
 	"account.allInboxesHint": "Every mailbox in one list",
+	"account.switchInbox": "Switch inbox, showing {name}",
+	"account.unreadCount": "{count} unread",
 	"projects.title": "Projects",
 	"projects.description": "A project is a named, colored identity that owns whole domains or single addresses. Mail delivered to them gets the project's colored dot in the unified inbox, the sidebar filters by project, and replies leave from the address the mail was delivered to.",
 	"projects.manage": "Manage projects",

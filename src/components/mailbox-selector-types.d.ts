@@ -18,7 +18,7 @@ export type AccountAvatarProps = {
 	colorSeed?: string;
 	hasAvatar?: boolean;
 	avatarUrl?: string;
-	size?: "small" | "large";
+	size?: "xs" | "small" | "large";
 	/** Show a neutral person icon while the real mailbox identity is still loading. */
 	placeholder?: boolean;
 	onAvatarError?: () => void;

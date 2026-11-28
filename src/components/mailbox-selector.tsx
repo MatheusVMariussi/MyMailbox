@@ -3,18 +3,16 @@ import { alertDialog, confirmDestructive } from "@/components/ui/confirm-dialog"
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Check, ChevronDown, LogOut, Settings, ShieldCheck, UserPlus, UserRound, UsersRound } from "@/components/icons";
+import { Check, ChevronDown, LogOut, Settings, ShieldCheck, UserPlus, UsersRound } from "@/components/icons";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useDismissible } from "@/components/use-dismissible";
 import { AppsMenu } from "@/components/apps-menu";
 import { useLanguage } from "@/components/language-provider";
 import { useSelectedMailbox } from "@/components/mailbox-provider";
 import { useListScope } from "@/components/list-scope-provider";
-import { ProgressiveAvatarImage } from "@/components/progressive-avatar-image";
 import { isIdentityMailbox } from "@/components/mailbox-provider-utils";
 import { useMessageCounts } from "@/hooks/use-message-counts";
 import { clearCurrentUserCache, fetchCurrentUser } from "@/hooks/use-current-user";
-import { getAvatarColorStyle } from "@/lib/avatar-colors";
 import { logoutClientSession } from "@/lib/auth/logout";
 import { fetchBrowserAccounts, switchBrowserAccount, signOutBrowserAccount, type BrowserAccount } from "@/lib/auth/accounts-client";
 import {
@@ -27,14 +25,13 @@ import { MAILBOX_AVATAR_CHANGED_EVENT } from "@/lib/mailboxes/avatar-client";
 import type { MailboxAvatarChangedDetail } from "@/lib/mailboxes/avatar-client-types";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
+import { AccountAvatar } from "./account-avatar";
 import type {
-	AccountAvatarProps,
 	MailboxAccountRowProps,
 	MailboxSelectorUser,
 	MailboxSelectorProps,
 } from "./mailbox-selector-types";
 import {
-	getAccountInitial,
 	getMailboxAddress,
 	getMailboxName,
 	isAdminPath,
@@ -45,64 +42,6 @@ import {
 const subscribeNothing = () => () => {};
 const hydratedOnClient = () => true;
 const hydratedOnServer = () => false;
-
-function AccountAvatar({
-	name,
-	colorSeed = name,
-	hasAvatar = false,
-	avatarUrl = "/api/profile/avatar",
-	size = "small",
-	placeholder = false,
-	onAvatarError,
-}: AccountAvatarProps) {
-	const { t } = useLanguage();
-	const sizeClass = size === "large" ? "h-16 w-16 text-xl" : "h-10 w-10 text-sm";
-	const iconClass = size === "large" ? "h-7 w-7" : "h-5 w-5";
-	const [imageFailed, setImageFailed] = useState(false);
-	const [prevImage, setPrevImage] = useState({ avatarUrl, hasAvatar });
-	if (avatarUrl !== prevImage.avatarUrl || hasAvatar !== prevImage.hasAvatar) {
-		setPrevImage({ avatarUrl, hasAvatar });
-		setImageFailed(false);
-	}
-
-	if (hasAvatar && !imageFailed) {
-		return (
-			<ProgressiveAvatarImage
-				src={avatarUrl}
-				alt={t("account.profilePicture", { name })}
-				className={`${sizeClass} shrink-0 rounded-full border border-neutral-200 object-cover`}
-				skipPreview={size === "small"}
-				onError={() => {
-					setImageFailed(true);
-					onAvatarError?.();
-				}}
-			/>
-		);
-	}
-
-	// The account name is not the mailbox identity; showing its initial first
-	// makes the chip flip (D -> S). Until the mailbox loads, use a neutral icon.
-	if (placeholder) {
-		return (
-			<div
-				className={`${sizeClass} flex shrink-0 items-center justify-center rounded-full bg-neutral-200 text-neutral-500`}
-				aria-hidden="true"
-			>
-				<UserRound className={iconClass} />
-			</div>
-		);
-	}
-
-	return (
-		<div
-			className={`${sizeClass} flex shrink-0 items-center justify-center rounded-full bg-blue-600 font-semibold text-white`}
-			style={getAvatarColorStyle(colorSeed)}
-			aria-hidden="true"
-		>
-			{getAccountInitial(name)}
-		</div>
-	);
-}
 
 function MailboxAccountRow({ mailbox, unread, avatarUrl, onSelect, active = false }: MailboxAccountRowProps) {
 	const { t } = useLanguage();

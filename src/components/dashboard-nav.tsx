@@ -41,6 +41,7 @@ import { ReorderableList } from "./reorderable-list";
 import { readStorage, writeStorage } from "./reorderable-list-utils";
 import { SidebarFooter } from "./sidebar-footer";
 import { SidebarHeader } from "./sidebar-header";
+import { SidebarMailboxSwitcher } from "./sidebar-mailbox-switcher";
 import { SidebarScaffold } from "./sidebar-scaffold";
 import { useSidebar } from "./sidebar-state";
 
@@ -181,6 +182,7 @@ export function DashboardNav({ className }: { className?: string }) {
   return (
     <SidebarScaffold className={className} header={<SidebarHeader href="/inbox" />} footer={<SidebarFooter />}>
       {composeLink && !mobile && <NavItem labelClassName="font-medium" link={composeLink} />}
+      <SidebarMailboxSwitcher />
       {minimal && <hr className="mx-6 my-2 border-line" />}
       <ReorderableList
         storageKey="mymailbox:nav:layout"

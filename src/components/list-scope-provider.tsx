@@ -58,3 +58,8 @@ export function ListScopeProvider({ children }: { children: ReactNode }) {
 export function useListScope(): ListScopeContextValue {
 	return useContext(ListScopeContext) ?? FALLBACK;
 }
+
+/** The list scope only inside a provider (the mail views); null elsewhere, where the lists are not on screen. */
+export function useOptionalListScope(): ListScopeContextValue | null {
+	return useContext(ListScopeContext);
+}
