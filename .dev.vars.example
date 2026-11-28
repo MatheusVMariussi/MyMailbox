@@ -14,3 +14,11 @@ CF_TOKEN=your_api_token_with_zone_email_permissions
 # Optional: the public HTTPS address of this install, used for links in mail
 # (password resets, download links for large attachments, read receipts) and passkeys.
 # APP_URL=https://mail.example.com
+
+# Optional: connect Gmail accounts. A Google OAuth client (Web application) whose
+# redirect URIs include <APP_URL>/api/connections/gmail/callback, and a 32-byte key
+# (openssl rand -base64 32) that encrypts the stored tokens. In production set all
+# three with `npx wrangler secret put <NAME>`.
+# GOOGLE_CLIENT_ID=
+# GOOGLE_CLIENT_SECRET=
+# CONNECTED_ACCOUNTS_KEY=

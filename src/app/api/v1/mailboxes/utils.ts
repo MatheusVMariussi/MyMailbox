@@ -9,6 +9,7 @@ import { newId } from "@/lib/ids";
 import { mailboxSchema } from "@/lib/validators";
 import { ensureMailboxDomainRouting } from "@/lib/mailboxes/domain-addresses";
 import { normalizeRecipientLocalPart } from "@/lib/email/recipient-address";
+import { managedDomainsWhere } from "@/lib/domains/external";
 
 export async function GET(request: Request) {
 	const env = getEnv();
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
 		const [owner] = await db.select({ id: users.id }).from(users).where(and(eq(users.id, ownerUserId), eq(users.createdByUserId, auth.userId))).limit(1);
 		if (!owner) return NextResponse.json({ error: "Account not found" }, { status: 404 });
 	}
-	const [domain] = await db.select().from(domains).where(and(eq(domains.id, parsed.data.domainId), eq(domains.userId, auth.userId))).limit(1);
+	const [domain] = await db.select().from(domains).where(managedDomainsWhere(eq(domains.id, parsed.data.domainId), eq(domains.userId, auth.userId))).limit(1);
 	if (!domain) return NextResponse.json({ error: "Domain not found" }, { status: 404 });
 	const localPart = parsed.data.localPart.toLowerCase();
 	if (await isReportAddressReserved(env, domain.id, localPart)) return NextResponse.json({ error: "This address is reserved for DMARC reports" }, { status: 409 });

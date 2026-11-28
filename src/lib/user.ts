@@ -6,6 +6,7 @@ import { getMailboxAccessLevel, listAccessibleMailboxIds } from "@/lib/mailboxes
 import { createAuditLog } from "@/lib/mailboxes/audit";
 import type { SessionUser } from "@/lib/auth/types";
 import { applySpamFeedback } from "@/lib/spam/feedback";
+import { managedDomainCondition } from "@/lib/domains/external";
 
 export async function listMessagesForUser(
 	env: CloudflareEnv,
@@ -45,13 +46,13 @@ export async function userHasAccessibleMailboxes(env: CloudflareEnv, user: Sessi
 
 export async function hasPrimaryDomain(env: CloudflareEnv): Promise<boolean> {
 	const db = getDb(env);
-	const [row] = await db.select({ id: domains.id }).from(domains).limit(1);
+	const [row] = await db.select({ id: domains.id }).from(domains).where(managedDomainCondition()).limit(1);
 	return !!row;
 }
 
 export async function getPrimaryDomain(env: CloudflareEnv) {
 	const db = getDb(env);
-	const [row] = await db.select().from(domains).limit(1);
+	const [row] = await db.select().from(domains).where(managedDomainCondition()).limit(1);
 	return row ?? null;
 }
 

@@ -7,6 +7,7 @@ import { newId } from "@/lib/ids";
 import { listAccessibleMailboxes } from "@/lib/mailboxes/access";
 import { isReportAddressReserved } from "@/lib/deliverability/report-address";
 import type { SessionUser } from "@/lib/auth/types";
+import { managedDomainsWhere } from "@/lib/domains/external";
 
 export async function ensurePersonalMailbox(env: CloudflareEnv, db: AppDatabase, user: SessionUser) {
 	const current = await listAccessibleMailboxes(db, user);
@@ -14,7 +15,7 @@ export async function ensurePersonalMailbox(env: CloudflareEnv, db: AppDatabase,
 
 	const [localPart, hostname] = user.email.toLowerCase().split("@");
 	if (!localPart || !hostname) return current;
-	const [domain] = await db.select().from(domains).where(eq(domains.hostname, hostname)).limit(1);
+	const [domain] = await db.select().from(domains).where(managedDomainsWhere(eq(domains.hostname, hostname))).limit(1);
 	if (!domain) return current;
 	// A domain that receives DMARC reports at this local part has no mailbox there; the address would only swallow them.
 	if (await isReportAddressReserved(env, domain.id, localPart)) return current;

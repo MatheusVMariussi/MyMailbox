@@ -11,6 +11,7 @@ import { mailboxSchema } from "@/lib/validators";
 import { ensureMailboxDomainRouting, getMailboxDomainAddresses } from "@/lib/mailboxes/domain-addresses";
 import { normalizeRecipientLocalPart } from "@/lib/email/recipient-address";
 import { ensurePersonalMailbox } from "./utils";
+import { managedDomainsWhere } from "@/lib/domains/external";
 
 export async function GET(request: Request) {
 	const env = getEnv();
@@ -56,7 +57,7 @@ export async function POST(request: Request) {
 	const [domain] = await db
 		.select()
 		.from(domains)
-		.where(eq(domains.id, parsed.data.domainId))
+		.where(managedDomainsWhere(eq(domains.id, parsed.data.domainId)))
 		.limit(1);
 	const canUseDomain = domain && (
 		domain.userId === user.id ||

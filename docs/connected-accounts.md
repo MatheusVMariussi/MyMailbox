@@ -1,0 +1,61 @@
+# Connected accounts (Gmail)
+
+A connected account brings an existing Gmail mailbox into MyMailbox, both ways. Its mail is imported into
+its own inbox, which you pick from the inbox switcher at the top of the sidebar, or read alongside your
+other inboxes in "All inboxes". Reading, starring, archiving, trashing, reporting spam and labels done here
+show up in Gmail, and changes made in Gmail show up here. Replies and new mail from that inbox go out
+through Gmail itself, from your Gmail address, and appear in Gmail's Sent folder.
+
+Connections are made by each user under **Settings → Connected accounts**, after confirming their identity
+(password or passkey), on Google's own consent screen.
+
+## What it can and cannot do
+
+- **Permission.** The connection asks for `gmail.modify`. It can read, label, archive, trash and send mail,
+  but Google does not let it delete anything permanently. "Delete forever" here removes the copy in
+  MyMailbox and leaves the message in Gmail's Trash, which Gmail empties after 30 days.
+- **First import.** Everything except Trash, Spam and Drafts.
+- **Staying in sync.** New Gmail mail and changes made in Gmail arrive within five minutes, on the
+  scheduled sync. Changes made here reach Gmail within seconds.
+- **Not synced.**
+  - Gmail drafts.
+  - Snoozing, which only exists in MyMailbox.
+  - Gmail's own spam verdicts are used; MyMailbox's spam filter, auto-reply and domain routing rules do
+    not apply to a connected inbox.
+- **Disconnecting.**
+  - It revokes the connection at Google; nothing in Gmail changes.
+  - You choose whether to keep the imported mail as a local archive or delete it from MyMailbox.
+
+## Setting it up (installation owner)
+
+Connecting needs a Google OAuth client and an encryption key for the stored tokens. Until the three
+values below are set, the Connected accounts page explains that the feature is not configured.
+
+1. **Google Cloud project.**
+   - In the [Google Cloud console](https://console.cloud.google.com/), create a project.
+   - Enable the **Gmail API** for it.
+2. **Consent screen.**
+   - Under **Google Auth Platform**, choose the **External** audience.
+   - Under **Data Access**, add the scopes `openid`, `email` and `https://www.googleapis.com/auth/gmail.modify`.
+   - Publish the app to **In production**. An app left in **Testing** issues logins that expire after
+     seven days. An unverified app works for the few accounts you connect yourself: Google shows a
+     "Google hasn't verified this app" screen once, which you pass with **Advanced → Continue**.
+3. **OAuth client.**
+   - Under **Clients**, create a client of type **Web application**.
+   - Add this authorized redirect URI: `<APP_URL>/api/connections/gmail/callback`, using the public
+     origin of your installation.
+   - For local development, also add `http://localhost:3000/api/connections/gmail/callback`.
+4. **Secrets.** Store the client and a fresh key on the Worker:
+   ```bash
+   npx wrangler secret put GOOGLE_CLIENT_ID
+   npx wrangler secret put GOOGLE_CLIENT_SECRET
+   openssl rand -base64 32 | npx wrangler secret put CONNECTED_ACCOUNTS_KEY
+   ```
+   For `npm run dev`, put the same three names in `.dev.vars`.
+5. **Migration.** Apply migration `0003_connected_accounts` from the database card in Admin, or run
+   `wrangler d1 migrations apply DB --remote`.
+
+`CONNECTED_ACCOUNTS_KEY` encrypts every stored Google token (AES-256-GCM). If it is lost or changed, the
+stored tokens can no longer be read and each account must be reconnected; the imported mail is kept.
+Connected accounts and their tokens are not part of backups: after a restore, reconnect the accounts, and
+the restored mail is matched again instead of imported twice.

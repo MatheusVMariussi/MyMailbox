@@ -155,6 +155,7 @@ export const stepUpActionSchema = z.enum([
 	"routing.forward",
 	"webhook.change",
 	"app_password.create",
+	"connection.gmail",
 ]);
 
 export const appPasswordCreateSchema = z.object({

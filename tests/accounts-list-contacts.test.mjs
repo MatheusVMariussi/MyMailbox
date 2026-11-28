@@ -13,7 +13,7 @@ const outDir = mkdtempSync(join(root, "tests", ".tmp-accounts-list-"));
 after(() => rmSync(outDir, { recursive: true, force: true }));
 const mocks = {
 	"next/server": "export const NextResponse = { json: (body, init) => Response.json(body, init) }",
-	"drizzle-orm": "export const eq=()=>0,and=()=>0,desc=()=>0,inArray=()=>0;",
+	"drizzle-orm": "export const eq=()=>0,and=()=>0,desc=()=>0,inArray=()=>0,ne=()=>0;",
 	"@/db/schema": "const c=new Proxy({}, {get:(_,k)=>String(k)});export const users=c,domains=c,mailboxes=c;",
 	"@/db": "const rows={from(){return rows},orderBy(){return Promise.resolve([{id:'u2',email:'b@example.com',name:'B',resetEmail:'private@example.org',role:'user',disabled:false,createdAt:new Date(0)}])}};export function getDb(){return {select(){return rows}}}",
 	"@/lib/auth/cookies": "export async function requireUser(){return globalThis.__actor}",

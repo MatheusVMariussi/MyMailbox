@@ -19,6 +19,7 @@ import type {
 	ProjectView,
 	ResolvedProject,
 } from "./types";
+import { managedDomainsWhere } from "@/lib/domains/external";
 
 /** Messages read per re-stamp page; every changed row fires the message change-log triggers. */
 export const RESTAMP_PAGE_SIZE = 500;
@@ -130,7 +131,8 @@ export async function listProjectDomains(db: AppDatabase, user: Pick<SessionUser
 	const mailboxes = await listAccessibleMailboxes(db, user);
 	const mailboxDomainIds = [...new Set(mailboxes.map((mailbox) => mailbox.domainId))];
 	const [owned, viaMailboxes] = await Promise.all([
-		db.select({ id: domains.id, hostname: domains.hostname }).from(domains).where(eq(domains.userId, user.id)),
+		// Owned provider rows (gmail.com) are not the user's domains; a connected mailbox brings its own below.
+		db.select({ id: domains.id, hostname: domains.hostname }).from(domains).where(managedDomainsWhere(eq(domains.userId, user.id))),
 		selectInBatches(mailboxDomainIds, (batch) => db.select({ id: domains.id, hostname: domains.hostname }).from(domains).where(inArray(domains.id, batch))),
 	]);
 	const byId = new Map([...owned, ...viaMailboxes].map((domain) => [domain.id, domain]));

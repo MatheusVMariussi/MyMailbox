@@ -4,6 +4,7 @@ import { domains, mailboxAccess, mailboxes } from "@/db/schema";
 import { getUserMailRevision } from "./revision";
 import type { NewMessageNotification, RevisionNotification } from "./types";
 import { sendPushNotifications } from "@/lib/push/server";
+import { isExternalDomain } from "@/lib/domains/external";
 
 export function getSessionTokenFromRequest(request: Request): string | undefined {
 	const cookie = request.headers.get("Cookie");
@@ -27,7 +28,7 @@ export async function getMailboxNotificationUserIds(
 ): Promise<string[]> {
 	const db = getDb(env);
 	const mailboxRows = await db
-		.select({ domainOwnerUserId: domains.userId, type: mailboxes.type })
+		.select({ domainOwnerUserId: domains.userId, domainStatus: domains.status, type: mailboxes.type })
 		.from(mailboxes)
 		.innerJoin(domains, eq(mailboxes.domainId, domains.id))
 		.where(eq(mailboxes.id, mailboxId))
@@ -43,7 +44,9 @@ export async function getMailboxNotificationUserIds(
 	return [
 		...new Set([
 			ownerUserId,
-			mailboxRows[0]?.domainOwnerUserId,
+			// A provider domain (gmail.com) is owned by the primary admin for bookkeeping only; its owner
+			// must not hear about every user's connected mail.
+			isExternalDomain(mailboxRows[0] ? { status: mailboxRows[0].domainStatus } : null) ? undefined : mailboxRows[0]?.domainOwnerUserId,
 			...sharedUserIds,
 		].filter((userId): userId is string => !!userId)),
 	];

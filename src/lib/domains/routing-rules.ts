@@ -4,6 +4,7 @@ import { domains, mailboxes, routingRules } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/types";
 import { getMailboxAccessLevel, listAccessibleMailboxes } from "@/lib/mailboxes/access";
 import { canManageDomains } from "@/lib/auth/admin";
+import { managedDomainsWhere } from "@/lib/domains/external";
 
 export type DomainRuleInput = {
 	domainId: string;
@@ -57,7 +58,7 @@ export async function listAdminRoutingDomains(
 ) {
 	if (!canManageDomains(user)) return null;
 	const ownerIds = !user.isPrimaryAdmin && user.createdByUserId ? [user.id, user.createdByUserId] : [user.id];
-	return db.select().from(domains).where(inArray(domains.userId, ownerIds)).orderBy(asc(domains.hostname));
+	return db.select().from(domains).where(managedDomainsWhere(inArray(domains.userId, ownerIds))).orderBy(asc(domains.hostname));
 }
 
 export async function getAdminDomain(
@@ -70,7 +71,7 @@ export async function getAdminDomain(
 	const [domain] = await db
 		.select()
 		.from(domains)
-		.where(and(eq(domains.id, domainId), inArray(domains.userId, ownerIds)))
+		.where(managedDomainsWhere(eq(domains.id, domainId), inArray(domains.userId, ownerIds)))
 		.limit(1);
 	return domain ?? null;
 }

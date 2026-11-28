@@ -1,6 +1,6 @@
-import { and, eq, inArray, isNotNull, lte } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, lte, ne } from "drizzle-orm";
 import { getDb } from "@/db";
-import { calendarEvents, mailboxes, messageAttachments, messages, sessions, users } from "@/db/schema";
+import { calendarEvents, domains, mailboxes, messageAttachments, messages, sessions, users } from "@/db/schema";
 import { canManageUsers, isPrimaryAdmin } from "@/lib/auth/admin";
 import type { SessionUser } from "@/lib/auth/types";
 import { deleteAttachmentObjects } from "@/lib/email/attachment-objects";
@@ -8,6 +8,7 @@ import { removeMailboxDomainRouting } from "@/lib/mailboxes/domain-addresses";
 import { avatarKeyFor } from "@/app/api/profile/avatar/utils";
 import { getAccountPurgeCutoff } from "./deletion-utils";
 import type { DeleteAccountsInput, DeleteAccountsResult } from "./deletion-types";
+import { EXTERNAL_DOMAIN_STATUS } from "@/lib/domains/external";
 
 const CHUNK = 50;
 
@@ -89,6 +90,12 @@ async function purgeAccount(env: CloudflareEnv, account: typeof users.$inferSele
 		await deleteAttachmentObjects(env, attachments.map((row) => row.key));
 	}
 	await env.BUCKET.delete(account.avatarKey ?? avatarKeyFor(account.id));
+	// A provider domain row (gmail.com) holds every user's connected mailboxes. Hand it to the primary
+	// admin instead of letting the owner cascade delete them all with this account.
+	const [primaryAdmin] = await db.select({ id: users.id }).from(users).where(and(eq(users.isPrimaryAdmin, true), ne(users.id, account.id))).limit(1);
+	if (primaryAdmin) {
+		await db.update(domains).set({ userId: primaryAdmin.id }).where(and(eq(domains.userId, account.id), eq(domains.status, EXTERNAL_DOMAIN_STATUS)));
+	}
 	await db.delete(users).where(eq(users.id, account.id));
 }
 

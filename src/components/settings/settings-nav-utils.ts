@@ -26,6 +26,10 @@ export const settingsNavSections: SettingsNavSection[] = [
 				labelKey: "settings.nav.appPasswords",
 			},
 			{
+				href: "/settings/connected-accounts",
+				labelKey: "settings.nav.connectedAccounts",
+			},
+			{
 				href: "/settings/projects",
 				labelKey: "settings.nav.projects",
 			},

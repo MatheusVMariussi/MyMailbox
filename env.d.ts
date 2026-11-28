@@ -9,6 +9,7 @@ interface CloudflareEnv {
 	OUTBOUND_QUEUE: Queue<
 		| import("./src/lib/email/send").OutboundQueueMessage
 		| import("./src/lib/email/webhooks").WebhookRetryMessage
+		| import("./src/lib/connections/sync-queue").ConnectedSyncMessage
 	>;
 	ASSETS: Fetcher;
 	IMAGES: ImagesBinding;
@@ -44,4 +45,9 @@ interface CloudflareEnv {
 	VAPID_PRIVATE_KEY?: string;
 	/** Contact URI for VAPID, e.g. mailto:admin@example.com or https://mail.example.com. */
 	VAPID_SUBJECT?: string;
+	/** Google OAuth client (Web application) used to connect Gmail accounts; its redirect is APP_URL + /api/connections/gmail/callback. */
+	GOOGLE_CLIENT_ID?: string;
+	GOOGLE_CLIENT_SECRET?: string;
+	/** 32 random bytes in base64 (`openssl rand -base64 32`); encrypts connected accounts' OAuth tokens in D1. Keep this secret. */
+	CONNECTED_ACCOUNTS_KEY?: string;
 }

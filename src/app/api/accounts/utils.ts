@@ -5,6 +5,7 @@ import { domains, mailboxes, users } from "@/db/schema";
 import { assertAdmin } from "@/lib/auth/admin";
 import { requireUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
+import { managedDomainsWhere } from "@/lib/domains/external";
 
 type Db = ReturnType<typeof getDb>;
 
@@ -53,7 +54,7 @@ export async function getDomainForAdmin(db: Db, actor: DomainAdminActor, domainI
 	const [domain] = await db
 		.select()
 		.from(domains)
-		.where(and(eq(domains.id, domainId), inArray(domains.userId, domainOwnerIdsForAdmin(actor))))
+		.where(managedDomainsWhere(eq(domains.id, domainId), inArray(domains.userId, domainOwnerIdsForAdmin(actor))))
 		.limit(1);
 	return domain ?? null;
 }

@@ -21,6 +21,7 @@ import type { DomainProvisioningChanges } from "@/lib/domains/types";
 import { findSendingSubdomain } from "@/lib/domains/sending-status";
 import { preflightDomain } from "@/lib/domains/preflight";
 import { normalizeHostname } from "@/lib/domains/utils";
+import { ExternalDomainConflictError, isExternalDomain, managedDomainCondition, managedDomainsWhere } from "@/lib/domains/external";
 import { hasCloudflareCredentials } from "@/lib/runtime";
 import { createAuditLog } from "@/lib/mailboxes/audit";
 import { assertDomainRemovable, assertMxChangeAllowed, ForceDeleteConfirmError, forceCleanupMtaSts, type ForceCleanup, republishMtaStsAfterMxChange } from "@/lib/deliverability/mta-sts-guard";
@@ -38,7 +39,8 @@ export type DomainDnsView = {
 export async function listUserDomains(env: CloudflareEnv, userIds: string | string[]) {
 	const db = getDb(env);
 	const ids = Array.isArray(userIds) ? userIds : [userIds];
-	return db.select().from(domains).where(ids.length === 1 ? eq(domains.userId, ids[0]) : inArray(domains.userId, ids));
+	// Connected accounts' provider domains (gmail.com) are not managed domains: never listed or offered.
+	return db.select().from(domains).where(managedDomainsWhere(ids.length === 1 ? eq(domains.userId, ids[0]) : inArray(domains.userId, ids)));
 }
 
 export async function addDomainForUser(
@@ -53,7 +55,9 @@ export async function addDomainForUser(
 }> {
 	const db = getDb(env);
 	const normalizedHostname = normalizeHostname(hostname);
-	const [claimedHostname] = await db.select({ id: domains.id, userId: domains.userId }).from(domains).where(eq(domains.hostname, normalizedHostname)).limit(1);
+	const [claimedHostname] = await db.select({ id: domains.id, userId: domains.userId, status: domains.status }).from(domains).where(eq(domains.hostname, normalizedHostname)).limit(1);
+	// A provider domain that holds connected accounts (gmail.com) cannot become a managed one.
+	if (isExternalDomain(claimedHostname)) throw new ExternalDomainConflictError(normalizedHostname);
 	if (claimedHostname && claimedHostname.userId !== userId) {
 		throw new Error("Domain is already registered");
 	}
@@ -119,7 +123,7 @@ export async function addDomainForUser(
 			.select({ id: mailboxes.id, domainId: mailboxes.domainId, localPart: mailboxes.localPart, useAllDomains: mailboxes.useAllDomains })
 			.from(mailboxes)
 			.innerJoin(domains, eq(mailboxes.domainId, domains.id))
-			.where(and(eq(domains.userId, userId), eq(mailboxes.useAllDomains, true)));
+			.where(and(eq(domains.userId, userId), eq(mailboxes.useAllDomains, true), managedDomainCondition()));
 		const ruleCache: EmailRoutingRuleCache = new Map();
 		const routingResults = await Promise.allSettled(
 			aliasMailboxes.map((mailbox) => ensureMailboxDomainRouting(env, db, mailbox, undefined, ruleCache)),
@@ -216,8 +220,9 @@ export async function removeDomainForUser(
 	const [domain] = await db
 		.select()
 		.from(domains)
-		.where(and(eq(domains.id, domainId), eq(domains.userId, userId)))
+		.where(and(eq(domains.id, domainId), eq(domains.userId, userId), managedDomainCondition()))
 		.limit(1);
+	// External rows go away with their connected accounts, never from the Domains page.
 	if (!domain) throw new Error("Domain not found");
 	let cleanup: ForceCleanup = { leftovers: [], cachedUntil: null };
 	if (force) {
@@ -264,10 +269,11 @@ export async function removeDomainForUser(
 
 export async function getDomainForUser(env: CloudflareEnv, userId: string, domainId: string) {
 	const db = getDb(env);
+	// Gates every /api/domains/[id] route, so an external row answers "not found" to all of them.
 	const [domain] = await db
 		.select()
 		.from(domains)
-		.where(and(eq(domains.id, domainId), eq(domains.userId, userId)))
+		.where(and(eq(domains.id, domainId), eq(domains.userId, userId), managedDomainCondition()))
 		.limit(1);
 	return domain ?? null;
 }

@@ -12,6 +12,7 @@ import { isReportAddressReserved } from "@/lib/deliverability/report-address";
 import { ensureMailboxDomainRouting } from "@/lib/mailboxes/domain-addresses";
 import type { CreateUserAccountInput } from "./types";
 import { accountListItemFromUser, domainOwnerIdsForAdmin, getDomainForAdmin } from "./utils";
+import { managedDomainsWhere } from "@/lib/domains/external";
 
 type AccountAdminActor = {
 	id: string;
@@ -29,7 +30,7 @@ export async function createAccountResponse(env: CloudflareEnv, actor: AccountAd
 	const username = input.username.toLowerCase().trim();
 	const email = `${username}@${primaryDomain.hostname}`;
 	const requested = [{ domainId: primaryDomain.id, localPart: username }, ...input.aliases];
-	const ownedDomains = await db.select().from(domains).where(inArray(domains.userId, domainOwnerIds));
+	const ownedDomains = await db.select().from(domains).where(managedDomainsWhere(inArray(domains.userId, domainOwnerIds)));
 	const byId = new Map(ownedDomains.map((domain) => [domain.id, domain]));
 	const seen = new Set<string>();
 	for (const [index, address] of requested.entries()) {

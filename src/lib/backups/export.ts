@@ -69,6 +69,15 @@ export const INTERNAL_TABLES = [
 	// everyone out; older backups that still carry the table are accepted and
 	// the rows ignored.
 	"sessions",
+	// Connected accounts hold OAuth refresh tokens encrypted with this
+	// installation's CONNECTED_ACCOUNTS_KEY, useless anywhere else. The message
+	// and label maps are rebuilt by reconnecting: imported messages have ids
+	// derived from the provider's ids, so the restored mail is found again.
+	"connected_accounts",
+	"connected_message_refs",
+	"connected_label_map",
+	// OAuth `state` values are short-lived, single-use bearer secrets.
+	"oauth_states",
 ];
 
 /**

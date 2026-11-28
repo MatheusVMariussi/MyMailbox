@@ -13,6 +13,7 @@ import { getMailboxSettingsAccess } from "@/lib/mailboxes/settings-access";
 import { normalizeRecipientLocalPart } from "@/lib/email/recipient-address";
 import { mailboxAliasBodySchema, updateMailboxAliasSchema } from "@/lib/validators";
 import type { MailboxRouteParams } from "../types";
+import { isExternalDomain } from "@/lib/domains/external";
 
 async function getManagedMailbox(
 	env: CloudflareEnv,
@@ -30,13 +31,14 @@ async function getManagedMailbox(
 	return mailbox ?? null;
 }
 
+/** The owner of the mailbox's domain; null for a connected account's mailbox (gmail.com), which takes no aliases. */
 async function getDomainOwnerId(db: ReturnType<typeof getDb>, domainId: string) {
 	const [domain] = await db
-		.select({ userId: domains.userId })
+		.select({ userId: domains.userId, status: domains.status })
 		.from(domains)
 		.where(eq(domains.id, domainId))
 		.limit(1);
-	return domain?.userId ?? null;
+	return domain && !isExternalDomain(domain) ? domain.userId : null;
 }
 
 // Masked addresses avoid characters that look alike when read aloud or copied.

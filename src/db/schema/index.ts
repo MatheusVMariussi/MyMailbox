@@ -84,7 +84,9 @@ export const domains = sqliteTable(
 			.references(() => users.id, { onDelete: "cascade" }),
 		hostname: text("hostname").notNull(),
 		zoneId: text("zone_id").notNull(),
-		status: text("status", { enum: ["pending", "active", "error"] })
+		// `external` marks a provider's domain (gmail.com) that only holds connected accounts' mailboxes:
+		// never routed, set up or listed as a managed domain (see src/lib/domains/external.ts).
+		status: text("status", { enum: ["pending", "active", "error", "external"] })
 			.notNull()
 			.default("pending"),
 		routingStatus: text("routing_status"),
@@ -1482,6 +1484,116 @@ export const apiKeyMailboxes = sqliteTable("api_key_mailboxes", {
 	uniqueIndex("api_key_mailbox_idx").on(t.keyId, t.mailboxId),
 	index("api_key_mailboxes_mailbox_idx").on(t.mailboxId),
 ]);
+
+/**
+ * An external mail account (Gmail) connected over OAuth and mirrored, both ways, into its own mailbox.
+ * The refresh token is AES-GCM encrypted with CONNECTED_ACCOUNTS_KEY. Left out of backups: the token
+ * only works with this installation's key, and reconnecting finds the imported mail again.
+ */
+export const connectedAccounts = sqliteTable(
+	"connected_accounts",
+	{
+		id: text("id").primaryKey(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		mailboxId: text("mailbox_id")
+			.notNull()
+			.references(() => mailboxes.id, { onDelete: "cascade" }),
+		provider: text("provider", { enum: ["gmail"] }).notNull(),
+		email: text("email").notNull(),
+		refreshTokenEnc: text("refresh_token_enc").notNull(),
+		scopes: text("scopes").notNull(),
+		status: text("status", { enum: ["importing", "active", "reauth_required", "error"] }).notNull().default("importing"),
+		lastError: text("last_error"),
+		/** Provider sync position (Gmail historyId) the next incremental sync starts from. */
+		historyId: text("history_id"),
+		/** Last `jmap_changes.seq` of the mailbox already pushed back to the provider. */
+		writebackCursor: integer("writeback_cursor").notNull().default(0),
+		importTotal: integer("import_total").notNull().default(0),
+		importDone: integer("import_done").notNull().default(0),
+		/** A sync run holds the account until this time; another run claims it only once it passed. */
+		syncLeaseUntil: timestamp("sync_lease_until"),
+		lastSyncedAt: timestamp("last_synced_at"),
+		createdAt: timestamp("created_at")
+			.notNull()
+			.$defaultFn(() => new Date()),
+	},
+	(t) => [
+		uniqueIndex("connected_accounts_mailbox_idx").on(t.mailboxId),
+		uniqueIndex("connected_accounts_provider_email_idx").on(t.provider, t.email),
+		index("connected_accounts_user_idx").on(t.userId),
+	],
+);
+
+/**
+ * One provider message (Gmail id) and the local message mirroring it. `remoteLabels` is the provider
+ * state last seen or written (a sorted JSON array): write-back pushes only what differs from it.
+ * A null `messageId` on an `imported` row means the local copy was deleted for good; it then becomes
+ * a `tombstone` so the message is not imported again while it sits in the provider's Trash.
+ */
+export const connectedMessageRefs = sqliteTable(
+	"connected_message_refs",
+	{
+		id: autoId("id"),
+		accountId: text("account_id")
+			.notNull()
+			.references(() => connectedAccounts.id, { onDelete: "cascade" }),
+		remoteId: text("remote_id").notNull(),
+		remoteThreadId: text("remote_thread_id"),
+		messageId: text("message_id").references(() => messages.id, { onDelete: "set null" }),
+		remoteLabels: text("remote_labels").notNull().default("[]"),
+		state: text("state", { enum: ["pending", "imported", "tombstone"] }).notNull().default("pending"),
+		updatedAt: timestamp("updated_at")
+			.notNull()
+			.$defaultFn(() => new Date()),
+	},
+	(t) => [
+		uniqueIndex("connected_message_refs_remote_idx").on(t.accountId, t.remoteId),
+		index("connected_message_refs_state_idx").on(t.accountId, t.state),
+		index("connected_message_refs_message_idx").on(t.messageId),
+	],
+);
+
+/**
+ * A provider label mirrored as a mailbox label. A null `labelId` means the local label was deleted,
+ * which write-back turns into deleting the provider label; `remoteName` detects renames on either side.
+ */
+export const connectedLabelMap = sqliteTable(
+	"connected_label_map",
+	{
+		id: autoId("id"),
+		accountId: text("account_id")
+			.notNull()
+			.references(() => connectedAccounts.id, { onDelete: "cascade" }),
+		remoteLabelId: text("remote_label_id").notNull(),
+		labelId: text("label_id").references(() => labels.id, { onDelete: "set null" }),
+		remoteName: text("remote_name").notNull(),
+	},
+	(t) => [
+		uniqueIndex("connected_label_map_remote_idx").on(t.accountId, t.remoteLabelId),
+		index("connected_label_map_label_idx").on(t.labelId),
+	],
+);
+
+/** The `state` of an OAuth authorization in flight (10 minutes, used once), bound to the session that started it. */
+export const oauthStates = sqliteTable(
+	"oauth_states",
+	{
+		stateHash: text("state_hash").primaryKey(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		provider: text("provider", { enum: ["gmail"] }).notNull(),
+		codeVerifier: text("code_verifier").notNull(),
+		sessionHash: text("session_hash").notNull(),
+		expiresAt: timestamp("expires_at").notNull(),
+		createdAt: timestamp("created_at")
+			.notNull()
+			.$defaultFn(() => new Date()),
+	},
+	(t) => [index("oauth_states_expires_idx").on(t.expiresAt), index("oauth_states_user_idx").on(t.userId)],
+);
 
 export const schema = {
 	users,

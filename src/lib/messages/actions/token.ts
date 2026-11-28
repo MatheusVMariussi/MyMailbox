@@ -1,29 +1,12 @@
 import { getServerSecret } from "@/lib/security/server-secret";
 import type { MessageUndoTokenPayload } from "./types";
+import { base64UrlToBytes, bytesToBase64Url } from "@/lib/security/base64url";
 
 // v2 bound the token to the session user and a single-use claim nonce; v3 drops the folder from the
 // snapshots and carries label deltas, so a v2 token (made before labels) is refused.
 const TOKEN_VERSION = 3;
 export const MAX_UNDO_AGE_MS = 10 * 60_000;
 const CLOCK_SKEW_MS = 60_000;
-
-function bytesToBase64Url(bytes: Uint8Array): string {
-	let binary = "";
-	for (let index = 0; index < bytes.length; index += 0x8000) {
-		binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-	}
-	return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
-function base64UrlToBytes(value: string): Uint8Array | null {
-	try {
-		const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - value.length % 4) % 4);
-		const binary = atob(padded);
-		return Uint8Array.from(binary, (character) => character.charCodeAt(0));
-	} catch {
-		return null;
-	}
-}
 
 async function importTokenKey(secret: string): Promise<CryptoKey> {
 	return crypto.subtle.importKey(

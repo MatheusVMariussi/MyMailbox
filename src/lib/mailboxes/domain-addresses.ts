@@ -5,6 +5,7 @@ import { deleteEmailRoutingRuleForAddress, ensureEmailRoutingRuleToWorker, type 
 import { normalizeRecipientLocalPart, parseRecipientAddress } from "@/lib/email/recipient-address";
 import type { MailboxDomainAddressInput } from "./domain-addresses-types";
 import type { CfEmailRoutingRuleChange } from "@/lib/cloudflare-api.types";
+import { isExternalDomain, managedDomainsWhere } from "@/lib/domains/external";
 
 export async function getMailboxAliasAddresses(
 	db: AppDatabase,
@@ -56,7 +57,7 @@ export async function getMailboxDomainAddresses(
 	includeDisabledAliases = false,
 ): Promise<string[]> {
 	const [primaryDomain] = await db
-		.select({ hostname: domains.hostname, userId: domains.userId })
+		.select({ hostname: domains.hostname, userId: domains.userId, status: domains.status })
 		.from(domains)
 		.where(eq(domains.id, mailbox.domainId))
 		.limit(1);
@@ -64,7 +65,8 @@ export async function getMailboxDomainAddresses(
 
 	const primaryAddress = `${mailbox.localPart}@${primaryDomain.hostname}`.toLowerCase();
 	const aliasAddresses = await getMailboxAliasAddresses(db, mailbox.id, includeDisabledAliases);
-	if (!mailbox.useAllDomains) {
+	// A connected account's mailbox (gmail.com) is that one address: it never spreads over the owner's domains.
+	if (!mailbox.useAllDomains || isExternalDomain(primaryDomain)) {
 		return [...new Set([primaryAddress, ...aliasAddresses])];
 	}
 
@@ -137,7 +139,7 @@ export async function ensureMailboxDomainRouting(
 	const availableDomains = await db
 		.select({ hostname: domains.hostname, zoneId: domains.zoneId, receivingProvider: domains.receivingProvider })
 		.from(domains)
-		.where(eq(domains.userId, primaryDomain.userId));
+		.where(managedDomainsWhere(eq(domains.userId, primaryDomain.userId)));
 	const domainsByHostname = new Map(availableDomains.map((domain) => [domain.hostname.toLowerCase(), domain]));
 
 	// Wait for every request before a caller rolls back a failed attempt.
@@ -168,10 +170,11 @@ export async function removeMailboxDomainRouting(
 		.where(eq(domains.id, mailbox.domainId))
 		.limit(1);
 	if (!primaryDomain) return;
+	// A connected account's address has no Cloudflare rule to remove.
 	const availableDomains = await db
 		.select({ hostname: domains.hostname, zoneId: domains.zoneId })
 		.from(domains)
-		.where(eq(domains.userId, primaryDomain.userId));
+		.where(managedDomainsWhere(eq(domains.userId, primaryDomain.userId)));
 	const domainsByHostname = new Map(availableDomains.map((domain) => [domain.hostname.toLowerCase(), domain]));
 
 	await Promise.all(

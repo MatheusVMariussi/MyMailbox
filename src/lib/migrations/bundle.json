@@ -247,6 +247,25 @@
         "ALTER TABLE `app_settings` DROP COLUMN `resend_events_webhook_id`;",
         "ALTER TABLE `app_settings` DROP COLUMN `resend_events_webhook_secret`;"
       ]
+    },
+    {
+      "name": "0003_connected_accounts.sql",
+      "statements": [
+        "CREATE TABLE `connected_accounts` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`user_id` text NOT NULL,\n\t`mailbox_id` text NOT NULL,\n\t`provider` text NOT NULL,\n\t`email` text NOT NULL,\n\t`refresh_token_enc` text NOT NULL,\n\t`scopes` text NOT NULL,\n\t`status` text DEFAULT 'importing' NOT NULL,\n\t`last_error` text,\n\t`history_id` text,\n\t`writeback_cursor` integer DEFAULT 0 NOT NULL,\n\t`import_total` integer DEFAULT 0 NOT NULL,\n\t`import_done` integer DEFAULT 0 NOT NULL,\n\t`sync_lease_until` integer,\n\t`last_synced_at` integer,\n\t`created_at` integer NOT NULL,\n\tFOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade,\n\tFOREIGN KEY (`mailbox_id`) REFERENCES `mailboxes`(`id`) ON UPDATE no action ON DELETE cascade\n);",
+        "CREATE UNIQUE INDEX `connected_accounts_mailbox_idx` ON `connected_accounts` (`mailbox_id`);",
+        "CREATE UNIQUE INDEX `connected_accounts_provider_email_idx` ON `connected_accounts` (`provider`,`email`);",
+        "CREATE INDEX `connected_accounts_user_idx` ON `connected_accounts` (`user_id`);",
+        "CREATE TABLE `connected_label_map` (\n\t`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`account_id` text NOT NULL,\n\t`remote_label_id` text NOT NULL,\n\t`label_id` text,\n\t`remote_name` text NOT NULL,\n\tFOREIGN KEY (`account_id`) REFERENCES `connected_accounts`(`id`) ON UPDATE no action ON DELETE cascade,\n\tFOREIGN KEY (`label_id`) REFERENCES `labels`(`id`) ON UPDATE no action ON DELETE set null\n);",
+        "CREATE UNIQUE INDEX `connected_label_map_remote_idx` ON `connected_label_map` (`account_id`,`remote_label_id`);",
+        "CREATE INDEX `connected_label_map_label_idx` ON `connected_label_map` (`label_id`);",
+        "CREATE TABLE `connected_message_refs` (\n\t`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`account_id` text NOT NULL,\n\t`remote_id` text NOT NULL,\n\t`remote_thread_id` text,\n\t`message_id` text,\n\t`remote_labels` text DEFAULT '[]' NOT NULL,\n\t`state` text DEFAULT 'pending' NOT NULL,\n\t`updated_at` integer NOT NULL,\n\tFOREIGN KEY (`account_id`) REFERENCES `connected_accounts`(`id`) ON UPDATE no action ON DELETE cascade,\n\tFOREIGN KEY (`message_id`) REFERENCES `messages`(`id`) ON UPDATE no action ON DELETE set null\n);",
+        "CREATE UNIQUE INDEX `connected_message_refs_remote_idx` ON `connected_message_refs` (`account_id`,`remote_id`);",
+        "CREATE INDEX `connected_message_refs_state_idx` ON `connected_message_refs` (`account_id`,`state`);",
+        "CREATE INDEX `connected_message_refs_message_idx` ON `connected_message_refs` (`message_id`);",
+        "CREATE TABLE `oauth_states` (\n\t`state_hash` text PRIMARY KEY NOT NULL,\n\t`user_id` text NOT NULL,\n\t`provider` text NOT NULL,\n\t`code_verifier` text NOT NULL,\n\t`session_hash` text NOT NULL,\n\t`expires_at` integer NOT NULL,\n\t`created_at` integer NOT NULL,\n\tFOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade\n);",
+        "CREATE INDEX `oauth_states_expires_idx` ON `oauth_states` (`expires_at`);",
+        "CREATE INDEX `oauth_states_user_idx` ON `oauth_states` (`user_id`);"
+      ]
     }
   ]
 }
