@@ -148,7 +148,7 @@ export function ConnectedAccountsSettings() {
 								{(account.status === "reauth_required" || account.status === "error") && canConnect && (
 									<Button size="sm" onClick={() => setConfirming(true)}>{t("connections.reconnect")}</Button>
 								)}
-								{account.status === "active" && (
+								{(account.status === "active" || account.status === "importing") && (
 									<Button variant="ghost" size="sm" onClick={() => void syncNow(account)} aria-label={t("connections.syncNowFor", { email: account.email })}>
 										<RefreshCw className="h-4 w-4" />
 									</Button>
