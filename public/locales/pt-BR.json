@@ -2283,5 +2283,6 @@
 	"connections.keepCopies": "Manter os e-mails aqui",
 	"connections.keepCopiesHint": "A caixa fica como arquivo local: para de sincronizar e não envia.",
 	"connections.deleteCopies": "Apagar as cópias daqui",
-	"connections.deleteCopiesHint": "Remove esta caixa e seus e-mails deste app. O Gmail continua com tudo."
+	"connections.deleteCopiesHint": "Remove esta caixa e seus e-mails deste app. O Gmail continua com tudo.",
+	"account.connectAccount": "Conectar uma conta…"
 }

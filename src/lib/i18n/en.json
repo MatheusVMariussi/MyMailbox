@@ -2270,5 +2270,6 @@
 	"connections.keepCopies": "Keep the mail here",
 	"connections.keepCopiesHint": "The inbox stays as a local archive: it stops syncing and cannot send.",
 	"connections.deleteCopies": "Delete the copies here",
-	"connections.deleteCopiesHint": "Removes this inbox and its mail from this app. Gmail keeps everything."
+	"connections.deleteCopiesHint": "Removes this inbox and its mail from this app. Gmail keeps everything.",
+	"account.connectAccount": "Connect an account…"
 }

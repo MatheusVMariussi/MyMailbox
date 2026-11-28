@@ -63,6 +63,21 @@ Threading: `resolveThreadId` in `src/lib/email/threading.ts` files an inbound or
 - **Receiving** is only the Worker `email` handler (see "Mail pipeline"); there is no provider intake.
 - **Only one MX owner per domain.** `setupCloudflareReceiving` (`receiving.ts`) refuses with `MxConflictError` (HTTP 409 `MX_CONFLICT`) when other MX records exist; the UI confirms and retries with `replaceMx`. Cloudflare Worker routes (`ensureMailboxDomainRouting`) are created only for domains whose receiving provider is `cloudflare`.
 
+### Connected accounts mirror Gmail both ways
+
+`src/lib/connections/` (user docs: `docs/connected-accounts.md`).
+
+- **The mailbox.** A connected Gmail account is a mailbox `local@gmail.com`. `mailboxes.domain_id` is NOT NULL, so it sits on a `domains` row with `status = 'external'` and `zone_id = 'manual'` (`src/lib/domains/external.ts`). Every `status = 'active'` filter skips that row, and the Cloudflare helpers no-op on manual zones. `managedDomainCondition()` must be added to any new query that lists or manages domains; `tests/external-domain.test.mjs` guards it. Rebuilding `mailboxes` to make the column nullable is not an option on D1: foreign keys stay on, and `DROP TABLE` would cascade.
+- **Connecting.** Settings → Connected accounts, after a step-up grant (`connection.gmail`). The `oauth_states` row is single-use, session-bound and carries PKCE. The scope is `gmail.modify`, which cannot delete permanently. The refresh token is AES-GCM encrypted with `CONNECTED_ACCOUNTS_KEY` (`src/lib/security/encryption.ts`). The four connection tables are left out of backups.
+- **Syncing.** One run (`runConnectedSync`, OUTBOUND_QUEUE job `connected.sync`, serialized by `sync_lease_until`) does, in order:
+  1. Labels both ways (`connected_label_map`).
+  2. The first import (pending refs, 25 per run, raw MIME at `connected/gmail/<email>/<id>.eml`, ids from `inboundMessageId` over that key) or the incremental history (`history.list`; an expired position falls back to a full reconcile).
+  3. Write-back.
+- **Write-back** (`writeback.ts`) is state-based: messages of the mailbox in `jmap_changes` past `writeback_cursor` are compared with `connected_message_refs.remote_labels`, the Gmail state last seen or written, and only the difference goes out. Changes that came from Gmail update that snapshot, so nothing echoes. A permanent delete here trashes in Gmail and leaves a tombstone.
+- **Triggers.** The five-minute cron enqueues every account. Mail-changing routes are wrapped in `withConnectedSync` and JMAP writes call `requestConnectedSyncForUser`, so changes reach Gmail in seconds.
+- **Sending.** `deliverEmail` routes a send whose From is the account's address through `sendThroughConnectedAccount`, with MIME built by `mimetext` (`connections/mime.ts`) and sent via `messages.send` with the Gmail `threadId` of the replied message. It links the sent row to the Gmail id at once.
+- **Not applied to Gmail mail.** The local spam filter, auto-reply, DSN handling and domain routing rules; Gmail's own verdicts are used.
+
 ### Bounces feed a per-domain suppression list
 
 `src/lib/deliverability/` (details in `docs/deliverability.md`). `app_settings.suppression_mode` (`off` default, `record`, `enforce`; read through `getSuppressionMode`, which treats a missing column as `off`) gates everything. Cloudflare Email Sending has no event feed, so DSNs found in `processInboundMessage` (`recordDsnBounces`, trusted only for a Message-ID we sent from that mailbox) go through `recordSuppression` into `email_suppressions` keyed `(domain_id, email)`, source `dsn`. Only `confirmed` rows are enforced (`findSuppressed`): `admin` rows (today only those the former Resend feed left) are confirmed, a DSN (forgeable by a co-recipient) is stored unconfirmed until a second DSN for a different original message arrives or an admin confirms it. In `enforce`, `sendEmail` throws `SuppressedRecipientError` before storing anything (routes map it to 422, JMAP to `invalidRecipients`, auto-replies swallow it) and `deliverEmail` drops recipients that were suppressed while queued.

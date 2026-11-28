@@ -22,6 +22,7 @@ import { getMailboxDomainAddresses } from "@/lib/mailboxes/domain-addresses";
 import { assertNoSuppressedRecipients, dropSuppressedRecipients } from "@/lib/deliverability/suppression";
 import { resolveProjectSafely } from "@/lib/projects/service";
 import { outboundMessageSize } from "./message-size-utils";
+import { findConnectedSender, sendThroughConnectedAccount } from "@/lib/connections/send";
 
 export type SendEmailInput = {
 	userId: string;
@@ -246,7 +247,9 @@ async function deliverEmail(env: CloudflareEnv, delivery: PreparedDelivery): Pro
 			if (to.length === 0) throw new Error("All recipients are on the suppression list");
 		}
 		const toAddr = joinEmailAddressList(to);
-		await assertSendingConfigured(env, from);
+		// A connected account's mailbox (Gmail) sends through Gmail itself; everything else through Cloudflare.
+		const connectedSender = await findConnectedSender(db, mailboxId, from);
+		if (!connectedSender) await assertSendingConfigured(env, from);
 		// Files past Cloudflare's 5 MiB message cap go out as download links; the admin's outgoing limit still applies.
 		const prepared = await prepareOutboundAttachments(env, attachments, {
 			subject: input.subject,
@@ -260,26 +263,26 @@ async function deliverEmail(env: CloudflareEnv, delivery: PreparedDelivery): Pro
 			await db.update(messages).set({ textBody: prepared.text ?? null, htmlBody: prepared.html ?? null }).where(eq(messages.id, messageId));
 		}
 		const html = input.trackOpens && prepared.html ? await withTrackingPixel(env, messageId, from, prepared.html, input.publicOrigin) : prepared.html;
-		const response = await sendThroughProvider(
-			env,
-			{
-				from,
-				to,
-				cc,
-				bcc,
-				subject: input.subject,
-				headers,
-				html,
-				text: prepared.text,
-				attachments: prepared.attachments.map((attachment) => ({
-					filename: attachment.filename,
-					type: attachment.type,
-					content: attachment.content,
-					disposition: attachment.disposition === "inline" && attachment.contentId ? "inline" : "attachment",
-					contentId: attachment.contentId,
-				})),
-			},
-		);
+		const providerMessage = {
+			from,
+			to,
+			cc,
+			bcc,
+			subject: input.subject,
+			headers,
+			html,
+			text: prepared.text,
+			attachments: prepared.attachments.map((attachment) => ({
+				filename: attachment.filename,
+				type: attachment.type,
+				content: attachment.content,
+				disposition: attachment.disposition === "inline" && attachment.contentId ? ("inline" as const) : ("attachment" as const),
+				contentId: attachment.contentId,
+			})),
+		};
+		const response = connectedSender
+			? await sendThroughConnectedAccount(env, db, connectedSender, providerMessage, { localMessageId: messageId })
+			: await sendThroughProvider(env, providerMessage);
 		accepted = true;
 
 		// A fresh message starts its own conversation; Cloudflare's Message-ID is what

@@ -3,7 +3,7 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import { Check, ChevronDown, UsersRound } from "@/components/icons";
+import { Check, ChevronDown, Plus, UsersRound } from "@/components/icons";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useMessageCounts } from "@/hooks/use-message-counts";
 import { cn } from "@/lib/utils";
@@ -148,6 +148,16 @@ export function SidebarMailboxSwitcher() {
 							</DropdownMenu.RadioItem>
 						))}
 					</DropdownMenu.RadioGroup>
+					<DropdownMenu.Separator className="my-1 h-px bg-neutral-100" />
+					<DropdownMenu.Item
+						onSelect={() => router.push("/settings/connected-accounts")}
+						className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 text-sm text-neutral-700 outline-none transition-colors duration-100 data-[highlighted]:bg-neutral-100 motion-reduce:transition-none max-md:py-2.5"
+					>
+						<span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-dashed border-neutral-300 text-neutral-500" aria-hidden="true">
+							<Plus className="h-4 w-4" />
+						</span>
+						{t("account.connectAccount")}
+					</DropdownMenu.Item>
 				</DropdownMenu.Content>
 			</DropdownMenu.Portal>
 		</DropdownMenu.Root>
