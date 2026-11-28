@@ -140,6 +140,7 @@ export async function importConnectedMessage(
 		await storeMessageAttachments(env, messageId, parsed.attachments, { validate: false });
 	} catch (error) {
 		await db.delete(messages).where(eq(messages.id, messageId));
+		await env.BUCKET.delete(rawKey).catch(() => undefined);
 		throw error;
 	}
 

@@ -1512,6 +1512,8 @@ export const connectedAccounts = sqliteTable(
 		writebackCursor: integer("writeback_cursor").notNull().default(0),
 		importTotal: integer("import_total").notNull().default(0),
 		importDone: integer("import_done").notNull().default(0),
+		/** First-import listing position: null before it starts, the next page while it runs, "" once complete. */
+		importPageToken: text("import_page_token"),
 		/** A sync run holds the account until this time; another run claims it only once it passed. */
 		syncLeaseUntil: timestamp("sync_lease_until"),
 		lastSyncedAt: timestamp("last_synced_at"),
@@ -1544,6 +1546,8 @@ export const connectedMessageRefs = sqliteTable(
 		messageId: text("message_id").references(() => messages.id, { onDelete: "set null" }),
 		remoteLabels: text("remote_labels").notNull().default("[]"),
 		state: text("state", { enum: ["pending", "imported", "tombstone"] }).notNull().default("pending"),
+		/** Failed import attempts; a message that keeps failing is skipped instead of stalling the account. */
+		attempts: integer("attempts").notNull().default(0),
 		updatedAt: timestamp("updated_at")
 			.notNull()
 			.$defaultFn(() => new Date()),

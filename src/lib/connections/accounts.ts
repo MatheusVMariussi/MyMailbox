@@ -1,13 +1,14 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { AppDatabase } from "@/db";
 import { getDb } from "@/db";
-import { connectedAccounts, domains, mailboxes, messages, users } from "@/db/schema";
+import { connectedAccounts, mailboxes, messages, users } from "@/db/schema";
 import { deleteMessageWithObjects } from "@/lib/email/message-cleanup";
 import { ensureExternalDomain } from "@/lib/domains/external";
 import { newId } from "@/lib/ids";
 import { decryptSecret, encryptSecret } from "@/lib/security/encryption";
 import { createGmailClient, type GmailClient } from "./gmail-api";
 import { ConnectionsNotConfiguredError, isGmailConnectionConfigured, ReauthRequiredError, refreshGmailAccessToken, revokeGoogleToken, type GoogleTokens } from "./gmail-oauth";
+import { isMissingTableError } from "@/lib/database-errors";
 
 export type ConnectedAccount = typeof connectedAccounts.$inferSelect;
 
@@ -27,6 +28,8 @@ export class MissingRefreshTokenError extends Error {
 }
 
 const DELETE_BATCH = 50;
+
+export const CONNECTED_MAILBOX_DELETE_ERROR = "This inbox belongs to a connected account. Disconnect it in Settings > Connected accounts instead.";
 const ERROR_SNIPPET = 300;
 
 export type ConnectedAccountView = {
@@ -194,13 +197,16 @@ export async function disconnectConnectedAccount(
 	return true;
 }
 
-/** The provider hostname of a mailbox's domain row when it belongs to a connected account. */
+/**
+ * Whether a live connection feeds this mailbox. Such a mailbox is removed by disconnecting, which also
+ * revokes the Google grant and cleans up its mail; deleting the bare mailbox would skip both. A mailbox
+ * kept as an archive after disconnecting is an ordinary mailbox again. False before migration 0003.
+ */
 export async function isConnectedMailbox(db: AppDatabase, mailboxId: string): Promise<boolean> {
-	const [row] = await db
-		.select({ status: domains.status })
-		.from(mailboxes)
-		.innerJoin(domains, eq(mailboxes.domainId, domains.id))
-		.where(eq(mailboxes.id, mailboxId))
-		.limit(1);
-	return row?.status === "external";
+	try {
+		return !!(await getConnectedAccountForMailbox(db, mailboxId));
+	} catch (error) {
+		if (isMissingTableError(error)) return false;
+		throw error;
+	}
 }

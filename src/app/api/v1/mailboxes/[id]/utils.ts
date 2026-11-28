@@ -8,6 +8,7 @@ import { updateMailboxSchema } from "@/lib/validators";
 import { getMailboxUpdateValues } from "@/app/api/mailboxes/[id]/utils";
 import { ensureMailboxDomainRouting, removeMailboxDomainRouting } from "@/lib/mailboxes/domain-addresses";
 import type { AdminMailboxRouteParams } from "./types";
+import { CONNECTED_MAILBOX_DELETE_ERROR, isConnectedMailbox } from "@/lib/connections/accounts";
 
 async function managedMailbox(request: Request, id: string) {
 	const env = getEnv();
@@ -52,6 +53,7 @@ export async function DELETE(request: Request, { params }: AdminMailboxRoutePara
 	const access = await managedMailbox(request, (await params).id);
 	if (access.error) return access.error;
 	const db = getDb(access.env);
+	if (await isConnectedMailbox(db, access.mailbox!.id)) return NextResponse.json({ error: CONNECTED_MAILBOX_DELETE_ERROR, code: "CONNECTED_MAILBOX" }, { status: 409 });
 	try {
 		await removeMailboxDomainRouting(access.env, db, access.mailbox!);
 	} catch (error) {

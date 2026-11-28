@@ -64,17 +64,23 @@ export async function sendThroughConnectedAccount(
 	await db.update(messages).set({ providerMessageId: ownMessageId }).where(eq(messages.id, options.localMessageId));
 	const threadId = await remoteThreadFor(db, account, headerValue(message.headers, "In-Reply-To"));
 	const sent = await client.sendRawMessage(buildRawMessage(message, { messageId: ownMessageId, date: new Date() }), threadId);
-	await db.insert(connectedMessageRefs).values({
-		accountId: account.id,
-		remoteId: sent.id,
-		remoteThreadId: sent.threadId || threadId,
-		messageId: options.localMessageId,
-		state: "imported",
-		remoteLabels: labelSnapshot(sent.labelIds.length ? sent.labelIds : ["SENT"]),
-	}).onConflictDoUpdate({
-		target: [connectedMessageRefs.accountId, connectedMessageRefs.remoteId],
-		set: { messageId: options.localMessageId, state: "imported" },
-	});
+	// Gmail has the message now: nothing below may fail the send, or a retry would send it twice. Without
+	// the link, the sync still recognizes the copy by the Message-ID set above.
+	try {
+		await db.insert(connectedMessageRefs).values({
+			accountId: account.id,
+			remoteId: sent.id,
+			remoteThreadId: sent.threadId || threadId,
+			messageId: options.localMessageId,
+			state: "imported",
+			remoteLabels: labelSnapshot(sent.labelIds.length ? sent.labelIds : ["SENT"]),
+		}).onConflictDoUpdate({
+			target: [connectedMessageRefs.accountId, connectedMessageRefs.remoteId],
+			set: { messageId: options.localMessageId, state: "imported" },
+		});
+	} catch (error) {
+		console.error(`Sent message ${sent.id} could not be linked to its local copy`, error);
+	}
 	// Gmail normally keeps the Message-ID it was given; read it back in case it replaced it.
 	const actual = normalizeMessageId(await client.getMessageHeader(sent.id, "Message-ID").catch(() => null));
 	return { messageId: actual ?? ownMessageId };

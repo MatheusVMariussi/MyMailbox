@@ -16,6 +16,7 @@ import { buildFingerprint, getDomain, prepareSpamContent, tokenizeMessage } from
 import type { SpamAnalysisInput, SpamAnalysisResult, SpamSignal } from "./types";
 import { SPAM_STRICTNESS_THRESHOLDS, SPAM_THRESHOLDS, SPAM_WEIGHTS } from "./weights";
 import { LocalSpamIntelligenceProvider } from "./providers/local";
+import { managedDomainCondition } from "@/lib/domains/external";
 
 const MAX_KNOWN_DOMAINS = 2000;
 /** Earlier messages from the exact address after which a sender counts as recurring rather than a first contact. */
@@ -28,7 +29,8 @@ async function listKnownDomains(db: AppDatabase, userId: string): Promise<string
 		db.selectDistinct({ domain: contactDomain }).from(contacts)
 			.where(and(eq(contacts.userId, userId), inArray(contacts.source, ["outbound", "manual"])))
 			.limit(MAX_KNOWN_DOMAINS),
-		db.select({ domain: domains.hostname }).from(domains),
+		// A provider row (gmail.com) holds connected accounts; it is not one of this installation's domains.
+		db.select({ domain: domains.hostname }).from(domains).where(managedDomainCondition()),
 	]);
 	return [...contactRows, ...ownRows].map((row) => row.domain).filter(Boolean);
 }

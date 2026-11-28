@@ -12,6 +12,7 @@ import { updateMailboxSchema } from "@/lib/validators";
 import type { MailboxRouteParams } from "./types";
 import { getMailboxUpdateValues, selectMailboxById } from "./utils";
 import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
+import { CONNECTED_MAILBOX_DELETE_ERROR, isConnectedMailbox } from "@/lib/connections/accounts";
 
 export async function GET(request: Request, { params }: MailboxRouteParams) {
 	const { id } = await params;
@@ -130,6 +131,7 @@ export async function DELETE(request: Request, { params }: MailboxRouteParams) {
 		allowed = mailbox.userId === user.id || owner?.createdByUserId === user.id;
 	}
 	if (!allowed) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+	if (await isConnectedMailbox(db, mailbox.id)) return NextResponse.json({ error: CONNECTED_MAILBOX_DELETE_ERROR, code: "CONNECTED_MAILBOX" }, { status: 409 });
 
 	try {
 		await removeMailboxDomainRouting(env, db, {

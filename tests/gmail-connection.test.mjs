@@ -6,7 +6,7 @@ import { loadApp } from "./helpers/real-db.mjs";
 const { app, newDatabase } = await loadApp("gmail-connection", `
 	export { createGmailAuthorization, consumeGmailAuthorization, getGoogleOAuthConfig, isGmailConnectionConfigured, ConnectionsNotConfiguredError } from "./src/lib/connections/gmail-oauth.ts";
 	export { buildAuthorizationUrl, pkceChallenge, hasGmailAccess, connectionResultPath, GMAIL_MODIFY_SCOPE } from "./src/lib/connections/gmail-oauth-utils.ts";
-	export { connectGmailAccount, disconnectConnectedAccount, listConnectedAccounts, ConnectionTakenError, MissingRefreshTokenError } from "./src/lib/connections/accounts.ts";
+	export { connectGmailAccount, disconnectConnectedAccount, listConnectedAccounts, isConnectedMailbox, ConnectionTakenError, MissingRefreshTokenError } from "./src/lib/connections/accounts.ts";
 	export { decryptSecret } from "./src/lib/security/encryption.ts";
 `);
 
@@ -106,7 +106,8 @@ test("connecting again updates the token; another user cannot take the address",
 });
 
 test("disconnecting revokes the token and either keeps the mailbox or deletes its mail", async (t) => {
-	const { env, sqlite } = await setup(t);
+	const database = await setup(t);
+	const { env, sqlite } = database;
 	const revoked = [];
 	const originalFetch = globalThis.fetch;
 	globalThis.fetch = async (url, init) => { revoked.push(String(init?.body)); return new Response(null, { status: 200 }); };
@@ -114,7 +115,9 @@ test("disconnecting revokes the token and either keeps the mailbox or deletes it
 
 	const kept = await app.connectGmailAccount(env, { user: { id: "member", name: "M" }, tokens: tokens("1//keep"), client: fakeClient("keep@gmail.com") });
 	assert.equal(await app.disconnectConnectedAccount(env, { userId: "admin", accountId: kept.accountId, keepCopies: true }), false, "only the owner disconnects");
+	assert.equal(await app.isConnectedMailbox(database.db, kept.mailboxId), true, "a live connection's inbox is removed by disconnecting");
 	assert.equal(await app.disconnectConnectedAccount(env, { userId: "member", accountId: kept.accountId, keepCopies: true }), true);
+	assert.equal(await app.isConnectedMailbox(database.db, kept.mailboxId), false, "a kept archive is an ordinary inbox again");
 	assert.match(revoked[0], /token=1%2F%2Fkeep/);
 	assert.ok(sqlite.prepare("SELECT 1 FROM mailboxes WHERE id = ?").get(kept.mailboxId), "kept as a local archive");
 

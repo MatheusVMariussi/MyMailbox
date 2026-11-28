@@ -144,7 +144,9 @@ export default {
 	async queue(batch: MessageBatch, env: CloudflareEnv): Promise<void> {
 		// One budget per batch, so the reverse lookups of every DMARC report in it stay within the invocation's subrequests.
 		const reportBudget = createBatchBudget();
-		for (const msg of batch.messages) {
+		// Deliveries and webhook retries first: a batch's connected-account syncs (longer runs) never hold them up.
+		const ordered = [...batch.messages].sort((left, right) => Number(isConnectedSyncMessage(left.body)) - Number(isConnectedSyncMessage(right.body)));
+		for (const msg of ordered) {
 			try {
 				if (isInboundQueueMessage(msg.body)) {
 					await processInboundMessage(env, msg.body, { reportBudget });

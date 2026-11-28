@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "34cfa0bd-0396-4b87-97f5-29fb3b34057f",
+  "id": "ed40e83e-fd4a-46cb-b42e-959de195ecdb",
   "prevId": "14a9689d-b24c-4a93-83cb-715625219ad0",
   "tables": {
     "api_key_mailboxes": {
@@ -1455,6 +1455,13 @@
           "autoincrement": false,
           "default": 0
         },
+        "import_page_token": {
+          "name": "import_page_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "sync_lease_until": {
           "name": "sync_lease_until",
           "type": "integer",
@@ -1674,6 +1681,14 @@
           "notNull": true,
           "autoincrement": false,
           "default": "'pending'"
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
         },
         "updated_at": {
           "name": "updated_at",

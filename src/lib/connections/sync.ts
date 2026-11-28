@@ -1,6 +1,6 @@
-import { and, count, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, count, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { getDb, type AppDatabase } from "@/db";
-import { connectedAccounts, connectedLabelMap, connectedMessageRefs, labels, messages } from "@/db/schema";
+import { connectedAccounts, connectedLabelMap, connectedMessageRefs, jmapChanges, labels, messages } from "@/db/schema";
 import { deleteMessageWithObjects } from "@/lib/email/message-cleanup";
 import { addMessageLabels, createLabel, deleteLabel, LabelError, loadMessageLabelIds, removeMessageLabels, updateLabel } from "@/lib/labels/service";
 import { DecryptionError, EncryptionKeyError } from "@/lib/security/encryption";
@@ -10,7 +10,7 @@ import { isImportable, labelSnapshot, localLabelColor, localStateFromLabels, par
 import { ConnectionsNotConfiguredError, ReauthRequiredError } from "./gmail-oauth";
 import { importConnectedMessage } from "./import";
 import { enqueueConnectedSync } from "./sync-queue";
-import { currentChangeSeq, runConnectedWriteback } from "./writeback";
+import { currentChangeSeq, pushMessageState, runConnectedWriteback } from "./writeback";
 
 /** A run holds the account this long; a crashed run's lease simply runs out. */
 const LEASE_MS = 5 * 60_000;
@@ -24,6 +24,9 @@ const MAX_TOUCHED = 300;
 /** Rows per insert: D1 binds at most 100 parameters per statement. */
 const REF_INSERT_CHUNK = 15;
 const IMPORT_QUERY = "-in:drafts";
+const MAX_IMPORT_ATTEMPTS = 3;
+/** Known messages followed one by one in a full reconcile, per run. */
+const MAX_RECONCILE_FOLLOWS = 200;
 
 export type SyncOutcome = "skipped" | "synced" | "requeued" | "reauth" | "failed";
 
@@ -73,8 +76,8 @@ export async function runConnectedSync(
 			requeue = await runImport(context);
 		} else {
 			// Local changes go out first, so the provider state read back afterwards already includes them.
-			await runConnectedWriteback(context);
-			requeue = await runIncremental(context);
+			const writebackLeft = await runConnectedWriteback(context);
+			requeue = (await runIncremental(context)) || writebackLeft;
 		}
 		await db.update(connectedAccounts).set({ lastSyncedAt: now, lastError: null, syncLeaseUntil: null }).where(eq(connectedAccounts.id, account.id));
 	} catch (error) {
@@ -203,9 +206,10 @@ async function renameLocalLabel(db: AppDatabase, label: typeof labels.$inferSele
 // --- First import -----------------------------------------------------------------------------------
 
 /**
- * The first import, in runs of IMPORT_BATCH. The first run records Gmail's history position, then lists
- * every message (no Spam, Trash or Drafts) as pending refs; later runs drain them. Changes made in
- * Gmail meanwhile are replayed from that position once the account turns active.
+ * The first import, in runs. The first run records Gmail's history position; each run then lists one
+ * page of messages (no Spam, Trash or Drafts) as pending refs, keeping the page token on the account so a
+ * mailbox of any size is listed in full, and imports up to IMPORT_BATCH of them. Changes made in Gmail
+ * meanwhile are replayed from the recorded position once the account turns active.
  */
 async function runImport(context: SyncContext): Promise<boolean> {
 	const { db, client, account } = context;
@@ -214,15 +218,21 @@ async function runImport(context: SyncContext): Promise<boolean> {
 		// Write-back starts here: what the import writes compares equal to Gmail and sends nothing, while
 		// anything the user changes on imported mail meanwhile is still pushed once the import ends.
 		const cursor = await currentChangeSeq(db, account.mailboxId);
-		await listIntoRefs(context);
-		const [{ total }] = await db.select({ total: count() }).from(connectedMessageRefs).where(eq(connectedMessageRefs.accountId, account.id));
-		await db.update(connectedAccounts).set({ historyId: profile.historyId, importTotal: total, writebackCursor: cursor }).where(eq(connectedAccounts.id, account.id));
+		await db.update(connectedAccounts).set({ historyId: profile.historyId, writebackCursor: cursor, importPageToken: null }).where(eq(connectedAccounts.id, account.id));
 		account.historyId = profile.historyId;
 		account.writebackCursor = cursor;
+		account.importPageToken = null;
+	}
+	const listing = account.importPageToken !== "";
+	if (listing) {
+		const next = await listPageIntoRefs(context, account.importPageToken ?? undefined);
+		const [{ total }] = await db.select({ total: count() }).from(connectedMessageRefs).where(eq(connectedMessageRefs.accountId, account.id));
+		await db.update(connectedAccounts).set({ importPageToken: next ?? "", importTotal: total }).where(eq(connectedAccounts.id, account.id));
+		account.importPageToken = next ?? "";
 	}
 	const remaining = await importPending(context, { notify: false });
 	const [{ done }] = await db.select({ done: count() }).from(connectedMessageRefs).where(and(eq(connectedMessageRefs.accountId, account.id), sql`${connectedMessageRefs.state} <> 'pending'`));
-	if (remaining > 0) {
+	if (remaining > 0 || account.importPageToken !== "") {
 		await db.update(connectedAccounts).set({ importDone: done }).where(eq(connectedAccounts.id, account.id));
 		return true;
 	}
@@ -230,32 +240,38 @@ async function runImport(context: SyncContext): Promise<boolean> {
 	return true;
 }
 
-async function listIntoRefs(context: SyncContext): Promise<Set<string>> {
+/** Lists one page of importable messages into pending refs; returns the next page token, if any. */
+async function listPageIntoRefs(context: SyncContext, pageToken: string | undefined, listed?: Set<string>): Promise<string | undefined> {
 	const { db, client, account } = context;
+	const result = await client.listMessages({ query: IMPORT_QUERY, maxResults: LIST_PAGE_SIZE, pageToken });
+	for (const message of result.messages) listed?.add(message.id);
+	for (let index = 0; index < result.messages.length; index += REF_INSERT_CHUNK) {
+		const chunk = result.messages.slice(index, index + REF_INSERT_CHUNK);
+		await db.insert(connectedMessageRefs).values(chunk.map((message) => ({
+			accountId: account.id,
+			remoteId: message.id,
+			remoteThreadId: message.threadId,
+			state: "pending" as const,
+		}))).onConflictDoNothing();
+	}
+	return result.nextPageToken;
+}
+
+/** Lists every importable message, up to MAX_LIST_PAGES; `complete` is false when the cap cut it short. */
+async function listAllIntoRefs(context: SyncContext): Promise<{ listed: Set<string>; complete: boolean }> {
 	const listed = new Set<string>();
 	let pageToken: string | undefined;
 	for (let page = 0; page < MAX_LIST_PAGES; page++) {
-		const result = await client.listMessages({ query: IMPORT_QUERY, maxResults: LIST_PAGE_SIZE, pageToken });
-		for (const message of result.messages) listed.add(message.id);
-		for (let index = 0; index < result.messages.length; index += REF_INSERT_CHUNK) {
-			const chunk = result.messages.slice(index, index + REF_INSERT_CHUNK);
-			await db.insert(connectedMessageRefs).values(chunk.map((message) => ({
-				accountId: account.id,
-				remoteId: message.id,
-				remoteThreadId: message.threadId,
-				state: "pending" as const,
-			}))).onConflictDoNothing();
-		}
-		pageToken = result.nextPageToken;
-		if (!pageToken) break;
+		pageToken = await listPageIntoRefs(context, pageToken, listed);
+		if (!pageToken) return { listed, complete: true };
 	}
-	return listed;
+	return { listed, complete: false };
 }
 
 /** Imports up to IMPORT_BATCH pending refs; returns how many are still pending afterwards. */
 async function importPending(context: SyncContext, options: { notify: boolean }): Promise<number> {
 	const { env, db, client, account, labelMap } = context;
-	const pending = await db.select().from(connectedMessageRefs).where(and(eq(connectedMessageRefs.accountId, account.id), eq(connectedMessageRefs.state, "pending"))).limit(IMPORT_BATCH);
+	const pending = await db.select().from(connectedMessageRefs).where(and(eq(connectedMessageRefs.accountId, account.id), eq(connectedMessageRefs.state, "pending"))).orderBy(connectedMessageRefs.attempts, connectedMessageRefs.id).limit(IMPORT_BATCH);
 	for (const ref of pending) {
 		const remote = await client.getRawMessage(ref.remoteId);
 		if (!remote) {
@@ -267,7 +283,18 @@ async function importPending(context: SyncContext, options: { notify: boolean })
 			await db.update(connectedMessageRefs).set({ state: "tombstone", remoteLabels: labelSnapshot(remote.labelIds), updatedAt: context.now }).where(eq(connectedMessageRefs.id, ref.id));
 			continue;
 		}
-		const outcome = await importConnectedMessage(env, db, { accountEmail: account.email, mailboxId: account.mailboxId, userId: account.userId }, remote, { remoteLabelToLocal: labelMap, notify: options.notify });
+		let outcome: Awaited<ReturnType<typeof importConnectedMessage>>;
+		try {
+			outcome = await importConnectedMessage(env, db, { accountEmail: account.email, mailboxId: account.mailboxId, userId: account.userId }, remote, { remoteLabelToLocal: labelMap, notify: options.notify });
+		} catch (error) {
+			// One message that keeps failing must not stall the rest: after a few tries it is skipped.
+			const attempts = ref.attempts + 1;
+			console.error(`Connected message ${ref.remoteId} failed to import (attempt ${attempts})`, error);
+			await db.update(connectedMessageRefs).set(attempts >= MAX_IMPORT_ATTEMPTS ? { attempts, state: "tombstone", updatedAt: context.now } : { attempts, updatedAt: context.now }).where(eq(connectedMessageRefs.id, ref.id));
+			continue;
+		}
+		// Already here (a reconnection keeping its copies, a restore): bring it to Gmail's current state.
+		if (outcome.kind === "linked") await applyRemoteLabels(context, outcome.messageId, remote.labelIds);
 		await db.update(connectedMessageRefs).set({
 			state: outcome.kind === "unreadable" ? "tombstone" : "imported",
 			messageId: outcome.kind === "unreadable" ? null : outcome.messageId,
@@ -344,16 +371,33 @@ async function runIncremental(context: SyncContext): Promise<boolean> {
 async function runFullReconcile(context: SyncContext): Promise<boolean> {
 	const { db, client, account } = context;
 	const profile = await client.getProfile();
-	const listed = await listIntoRefs(context);
-	const known = await db.select().from(connectedMessageRefs).where(and(eq(connectedMessageRefs.accountId, account.id), eq(connectedMessageRefs.state, "imported")));
-	for (const ref of known) {
-		if (listed.has(ref.remoteId)) continue;
-		await followRemoteMessage(context, ref.remoteId, ref);
+	const { listed, complete } = await listAllIntoRefs(context);
+	// Only a complete list says which known messages left it; a capped one would read as mass deletion.
+	if (complete) {
+		const known = await db.select().from(connectedMessageRefs).where(and(eq(connectedMessageRefs.accountId, account.id), eq(connectedMessageRefs.state, "imported")));
+		const departed = known.filter((ref) => {
+			if (listed.has(ref.remoteId)) return false;
+			// Already followed into Spam or Trash: nothing new to learn one by one.
+			const labels = parseLabelSnapshot(ref.remoteLabels);
+			return !labels.includes("TRASH") && !labels.includes("SPAM");
+		});
+		for (const ref of departed.slice(0, MAX_RECONCILE_FOLLOWS)) await followRemoteMessage(context, ref.remoteId, ref);
+	} else {
+		console.warn(`Connected account ${account.id}: full reconcile listed only the first ${MAX_LIST_PAGES * LIST_PAGE_SIZE} messages`);
 	}
 	await db.update(connectedAccounts).set({ historyId: profile.historyId }).where(eq(connectedAccounts.id, account.id));
 	account.historyId = profile.historyId;
 	const remaining = await importPending(context, { notify: false });
 	return remaining > 0;
+}
+
+async function hasLocalChangeSince(db: AppDatabase, mailboxId: string, messageId: string, cursor: number): Promise<boolean> {
+	const [row] = await db
+		.select({ seq: jmapChanges.seq })
+		.from(jmapChanges)
+		.where(and(eq(jmapChanges.mailboxId, mailboxId), eq(jmapChanges.objectId, messageId), gt(jmapChanges.seq, cursor)))
+		.limit(1);
+	return !!row;
 }
 
 async function loadRefs(db: AppDatabase, accountId: string, remoteIds: string[]): Promise<Map<string, RefRow>> {
@@ -400,8 +444,15 @@ async function followRemoteMessage(context: SyncContext, remoteId: string, ref: 
 	if (ref.state !== "imported" || !ref.messageId) return;
 	// Unchanged since the last time this side saw or wrote it: nothing to apply.
 	if (sameLabels(parseLabelSnapshot(ref.remoteLabels), meta.labelIds)) return;
-	await applyRemoteLabels(context, ref.messageId, meta.labelIds);
-	await db.update(connectedMessageRefs).set({ remoteLabels: labelSnapshot(meta.labelIds), updatedAt: now }).where(eq(connectedMessageRefs.id, ref.id));
+	// Changed here since the last write-back too: send this side's change first, then take what Gmail
+	// reports back, which then holds both changes.
+	let remoteLabels: readonly string[] = meta.labelIds;
+	if (await hasLocalChangeSince(db, account.mailboxId, ref.messageId, account.writebackCursor)) {
+		const merged = await pushMessageState(context, ref);
+		if (merged) remoteLabels = merged;
+	}
+	await applyRemoteLabels(context, ref.messageId, remoteLabels);
+	await db.update(connectedMessageRefs).set({ remoteLabels: labelSnapshot(remoteLabels), updatedAt: now }).where(eq(connectedMessageRefs.id, ref.id));
 }
 
 /** Sets a local message's status, read, starred and mirrored labels from its Gmail labels. */

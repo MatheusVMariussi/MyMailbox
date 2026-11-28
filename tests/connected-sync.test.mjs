@@ -46,9 +46,12 @@ function fakeGmail() {
 	const log = (record) => { historyId += 1; history.push({ id: String(historyId), ...record }); };
 	const client = {
 		async getProfile() { return { emailAddress: EMAIL, historyId: String(historyId), messagesTotal: messages.size }; },
-		async listMessages() {
+		// Gmail may return fewer than asked; pages of 10 make paging visible.
+		async listMessages({ pageToken }) {
 			const visible = [...messages.values()].filter((m) => !["DRAFT", "SPAM", "TRASH"].some((label) => m.labelIds.includes(label)));
-			return { messages: visible.map((m) => ({ id: m.id, threadId: m.threadId })) };
+			const start = Number(pageToken ?? 0);
+			const next = start + 10 < visible.length ? String(start + 10) : undefined;
+			return { messages: visible.slice(start, start + 10).map((m) => ({ id: m.id, threadId: m.threadId })), nextPageToken: next };
 		},
 		async getRawMessage(id) { const m = messages.get(id); return m ? { ...meta(m), raw: m.raw } : null; },
 		async getMessageMeta(id) { const m = messages.get(id); return m ? meta(m) : null; },
@@ -94,14 +97,28 @@ function fakeGmail() {
 	};
 }
 
-async function setup(t) {
+/** An R2 bucket whose writes fail for keys containing any of `failingKeys`, to break one import. */
+function failingBucket(bucket, failingKeys) {
+	return new Proxy(bucket, {
+		get(target, property) {
+			if (property === "put") return async (key, ...rest) => {
+				if (failingKeys.some((part) => key.includes(part))) throw new Error(`storage refused ${key}`);
+				return target.put(key, ...rest);
+			};
+			const value = target[property];
+			return typeof value === "function" ? value.bind(target) : value;
+		},
+	});
+}
+
+async function setup(t, { failingKeys = [] } = {}) {
 	const database = await newDatabase(t, seed);
 	const bucketRoot = mkdtempSync(join(tmpdir(), "mymailbox-sync-"));
 	t.after(() => rmSync(bucketRoot, { recursive: true, force: true }));
 	const queued = [];
 	const env = {
 		...database.env,
-		BUCKET: app.openFileBucket(bucketRoot),
+		BUCKET: failingBucket(app.openFileBucket(bucketRoot), failingKeys),
 		OUTBOUND_QUEUE: { send: async (body, options) => { queued.push({ body, options }); } },
 		CONNECTED_ACCOUNTS_KEY: KEY,
 		GOOGLE_CLIENT_ID: "id",
@@ -265,4 +282,39 @@ test("a change made while the import is still running reaches Gmail once it ends
 	await ctx.syncUntilSettled();
 	assert.equal(ctx.account().status, "active");
 	assert.deepEqual(ctx.gmail.calls, [["modify", imported.remote_id, [], ["UNREAD"]]]);
+});
+
+test("the first import lists a mailbox page by page across runs", async (t) => {
+	const ctx = await setup(t);
+	for (let index = 0; index < 23; index++) ctx.gmail.add(`p${index}`, ["INBOX"]);
+	assert.equal(await ctx.sync(), "requeued");
+	assert.equal(ctx.account().import_total, 10, "one page per run");
+	await ctx.syncUntilSettled();
+	assert.equal(ctx.account().status, "active");
+	assert.equal(ctx.account().import_total, 23);
+	assert.equal(ctx.sqlite.prepare("SELECT count(*) AS n FROM messages").get().n, 23);
+});
+
+test("a message that keeps failing is skipped instead of stalling the account", async (t) => {
+	const ctx = await setup(t, { failingKeys: ["/poison.eml"] });
+	ctx.gmail.add("good", ["INBOX"]);
+	ctx.gmail.add("poison", ["INBOX"]);
+	await ctx.syncUntilSettled();
+	assert.equal(ctx.account().status, "active");
+	assert.equal(ctx.local("good").status, "received");
+	const poison = ctx.sqlite.prepare("SELECT state, attempts FROM connected_message_refs WHERE remote_id = 'poison'").get();
+	assert.deepEqual({ ...poison }, { state: "tombstone", attempts: 3 });
+	assert.equal(ctx.sqlite.prepare("SELECT count(*) AS n FROM messages").get().n, 1, "the failed insert left no row behind");
+});
+
+test("a change made here and one made in Gmail at the same time both survive", async (t) => {
+	const ctx = await setup(t);
+	ctx.gmail.add("a", ["INBOX", "UNREAD"]);
+	await ctx.syncUntilSettled();
+	// Starred here, read in Gmail, before the next run.
+	ctx.sqlite.prepare("UPDATE messages SET starred = 1 WHERE id = ?").run(ctx.local("a").id);
+	ctx.gmail.relabel("a", [], ["UNREAD"]);
+	await ctx.syncUntilSettled();
+	assert.deepEqual([ctx.local("a").starred, ctx.local("a").read], [1, 1]);
+	assert.deepEqual(ctx.gmail.messages.get("a").labelIds.sort(), ["INBOX", "STARRED"]);
 });

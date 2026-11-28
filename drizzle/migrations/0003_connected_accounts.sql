@@ -12,6 +12,7 @@ CREATE TABLE `connected_accounts` (
 	`writeback_cursor` integer DEFAULT 0 NOT NULL,
 	`import_total` integer DEFAULT 0 NOT NULL,
 	`import_done` integer DEFAULT 0 NOT NULL,
+	`import_page_token` text,
 	`sync_lease_until` integer,
 	`last_synced_at` integer,
 	`created_at` integer NOT NULL,
@@ -42,6 +43,7 @@ CREATE TABLE `connected_message_refs` (
 	`message_id` text,
 	`remote_labels` text DEFAULT '[]' NOT NULL,
 	`state` text DEFAULT 'pending' NOT NULL,
+	`attempts` integer DEFAULT 0 NOT NULL,
 	`updated_at` integer NOT NULL,
 	FOREIGN KEY (`account_id`) REFERENCES `connected_accounts`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`message_id`) REFERENCES `messages`(`id`) ON UPDATE no action ON DELETE set null
