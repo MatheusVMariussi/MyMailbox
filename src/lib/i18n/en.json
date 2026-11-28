@@ -2271,5 +2271,8 @@
 	"connections.keepCopiesHint": "The inbox stays as a local archive: it stops syncing and cannot send.",
 	"connections.deleteCopies": "Delete the copies here",
 	"connections.deleteCopiesHint": "Removes this inbox and its mail from this app. Gmail keeps everything.",
-	"account.connectAccount": "Connect an account…"
+	"account.connectAccount": "Connect an account…",
+	"account.providerGmail": "Connected Gmail account",
+	"compose.gmailWarning.will": "Through Gmail, files up to 15 MB go as attachments; larger ones go as 30-day download links.",
+	"compose.gmailWarning.may": "Through Gmail, up to 15 MB of files in total go as attachments; past that, the rest go as 30-day download links."
 }

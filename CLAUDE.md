@@ -75,7 +75,7 @@ Threading: `resolveThreadId` in `src/lib/email/threading.ts` files an inbound or
   3. Write-back.
 - **Write-back** (`writeback.ts`) is state-based: messages of the mailbox in `jmap_changes` past `writeback_cursor` are compared with `connected_message_refs.remote_labels`, the Gmail state last seen or written, and only the difference goes out. Changes that came from Gmail update that snapshot, so nothing echoes. A permanent delete here trashes in Gmail and leaves a tombstone.
 - **Triggers.** The five-minute cron enqueues every account. Mail-changing routes are wrapped in `withConnectedSync` and JMAP writes call `requestConnectedSyncForUser`, so changes reach Gmail in seconds.
-- **Sending.** `deliverEmail` routes a send whose From is the account's address through `sendThroughConnectedAccount`, with MIME built by `mimetext` (`connections/mime.ts`) and sent via `messages.send` with the Gmail `threadId` of the replied message. It links the sent row to the Gmail id at once.
+- **Sending.** `deliverEmail` routes a send whose From is the account's address through `sendThroughConnectedAccount`, with MIME built by `mimetext` (`connections/mime.ts`) and sent via `messages.send` (multipart upload) with the Gmail `threadId` of the replied message. It links the sent row to the Gmail id at once. Attachments follow `GMAIL_DELIVERY` (about 15 MB as attachments, links beyond) instead of `CLOUDFLARE_DELIVERY`; the composer reads the threshold from `/api/attachment-policy` and the mailbox's `provider`.
 - **Not applied to Gmail mail.** The local spam filter, auto-reply, DSN handling and domain routing rules; Gmail's own verdicts are used.
 
 ### Bounces feed a per-domain suppression list

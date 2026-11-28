@@ -3,6 +3,8 @@
  * get an access token (refreshed on a 401) and decides what to do with the answers.
  */
 const API_BASE = "https://gmail.googleapis.com/gmail/v1/users/me";
+/** Media upload endpoints take whole messages up to 35 MB; the JSON `raw` field is meant for small ones. */
+const UPLOAD_BASE = "https://gmail.googleapis.com/upload/gmail/v1/users/me";
 const REQUEST_TIMEOUT_MS = 20_000;
 
 export class GmailApiError extends Error {
@@ -55,11 +57,20 @@ export type GmailClient = {
 	modifyMessage(id: string, addLabelIds: string[], removeLabelIds: string[]): Promise<GmailMessageMeta | null>;
 	trashMessage(id: string): Promise<GmailMessageMeta | null>;
 	untrashMessage(id: string): Promise<GmailMessageMeta | null>;
-	sendRawMessage(raw: string, threadId?: string | null): Promise<GmailMessageMeta>;
+	/** Sends an RFC 5322 message (as text); `threadId` files it in an existing Gmail conversation. */
+	sendRawMessage(rfc822: string, threadId?: string | null): Promise<GmailMessageMeta>;
 };
 
 type AccessTokenSource = (options?: { forceRefresh?: boolean }) => Promise<string>;
-type RequestOptions = { method?: string; body?: unknown; query?: Record<string, string | string[] | undefined>; allowNotFound?: boolean };
+type RequestOptions = {
+	method?: string;
+	body?: unknown;
+	/** A body sent as is, with its own content type (the multipart upload). */
+	rawBody?: { contentType: string; data: string };
+	base?: string;
+	query?: Record<string, string | string[] | undefined>;
+	allowNotFound?: boolean;
+};
 
 function normalizeMeta<T extends Partial<GmailMessageMeta>>(message: T): T & GmailMessageMeta {
 	return {
@@ -74,7 +85,7 @@ function normalizeMeta<T extends Partial<GmailMessageMeta>>(message: T): T & Gma
 
 export function createGmailClient(getAccessToken: AccessTokenSource, fetchImpl: typeof fetch = (input, init) => fetch(input, init)): GmailClient {
 	async function request<T>(path: string, options: RequestOptions = {}, retried = false): Promise<T | null> {
-		const url = new URL(`${API_BASE}${path}`);
+		const url = new URL(`${options.base ?? API_BASE}${path}`);
 		for (const [key, value] of Object.entries(options.query ?? {})) {
 			if (value === undefined) continue;
 			for (const item of Array.isArray(value) ? value : [value]) url.searchParams.append(key, item);
@@ -85,9 +96,9 @@ export function createGmailClient(getAccessToken: AccessTokenSource, fetchImpl: 
 			headers: {
 				Authorization: `Bearer ${token}`,
 				Accept: "application/json",
-				...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
+				...(options.rawBody ? { "Content-Type": options.rawBody.contentType } : options.body !== undefined ? { "Content-Type": "application/json" } : {}),
 			},
-			body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+			body: options.rawBody ? options.rawBody.data : options.body !== undefined ? JSON.stringify(options.body) : undefined,
 			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 		});
 		// An access token can expire between the refresh and the call; one fresh token, once.
@@ -181,8 +192,27 @@ export function createGmailClient(getAccessToken: AccessTokenSource, fetchImpl: 
 			const message = await request<Partial<GmailMessageMeta>>(`/messages/${encodeURIComponent(id)}/untrash`, { method: "POST", allowNotFound: true });
 			return message ? normalizeMeta(message) : null;
 		},
-		async sendRawMessage(raw, threadId) {
-			const message = await required<Partial<GmailMessageMeta>>("/messages/send", { method: "POST", body: threadId ? { raw, threadId } : { raw } });
+		async sendRawMessage(rfc822, threadId) {
+			// multipart/related: the metadata (threadId) first, then the message itself.
+			const boundary = `mymailbox-${crypto.randomUUID()}`;
+			const data = [
+				`--${boundary}`,
+				"Content-Type: application/json; charset=UTF-8",
+				"",
+				JSON.stringify(threadId ? { threadId } : {}),
+				`--${boundary}`,
+				"Content-Type: message/rfc822",
+				"",
+				rfc822,
+				`--${boundary}--`,
+				"",
+			].join("\r\n");
+			const message = await required<Partial<GmailMessageMeta>>("/messages/send", {
+				method: "POST",
+				base: UPLOAD_BASE,
+				query: { uploadType: "multipart" },
+				rawBody: { contentType: `multipart/related; boundary=${boundary}`, data },
+			});
 			return normalizeMeta(message);
 		},
 	};

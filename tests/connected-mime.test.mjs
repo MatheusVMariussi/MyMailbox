@@ -25,8 +25,7 @@ await build({
 });
 const { buildRawMessage, toMailbox, parseRawMime } = await import(pathToFileURL(join(directory, "entry.mjs")).href);
 
-// A copy: a Buffer's .buffer is Node's shared pool, offsets and all.
-const decode = (raw) => { const bytes = Buffer.from(raw, "base64url"); return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength); };
+const decode = (text) => new TextEncoder().encode(text).buffer;
 
 test("a reply with accents, both bodies, an attachment and an inline image survives a parse", async () => {
 	const raw = buildRawMessage({
@@ -43,7 +42,7 @@ test("a reply with accents, both bodies, an attachment and an inline image survi
 			{ filename: "logo.png", type: "image/png", content: new Uint8Array([137, 80, 78, 71]).buffer, disposition: "inline", contentId: "logo-1" },
 		],
 	}, { messageId: "abc123@gmail.com", date: new Date("2026-11-28T12:00:00Z") });
-	assert.match(raw, /^[A-Za-z0-9_-]+$/, "Gmail's raw field is base64url");
+	assert.match(raw, /^[\x00-\x7f]*$/, "every part is encoded, so the message is plain ASCII");
 	const parsed = await parseRawMime(decode(raw));
 	assert.equal(parsed.subject, "Re: Reunião às 15h ✅");
 	assert.equal(parsed.messageId, "<abc123@gmail.com>", "our Message-ID, not a caller's duplicate");
@@ -57,7 +56,7 @@ test("a reply with accents, both bodies, an attachment and an inline image survi
 	assert.deepEqual(parsed.attachments.map((item) => item.filename).sort(), ["logo.png", "relatório.pdf"]);
 	const inline = parsed.attachments.find((item) => item.filename === "logo.png");
 	assert.match(inline.contentId ?? "", /logo-1/);
-	assert.match(Buffer.from(raw, "base64url").toString("utf8"), /^Bcc: /m, "Gmail reads Bcc from the raw message");
+	assert.match(raw, /^Bcc: /m, "Gmail reads Bcc from the raw message");
 });
 
 test("addresses are split into name and address", () => {

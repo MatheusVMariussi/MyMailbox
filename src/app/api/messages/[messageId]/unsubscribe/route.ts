@@ -13,6 +13,7 @@ import { createAuditLog } from "@/lib/mailboxes/audit";
 import { getMailboxAccessLevel } from "@/lib/mailboxes/access";
 import type { MailtoUnsubscribeTarget, UnsubscribePayload, UnsubscribeRouteParams } from "./types";
 import { allowUnsubscribeRequest, postOneClickUnsubscribe, senderTrashCondition } from "./utils";
+import { findConnectedSender, sendStandaloneThroughConnectedAccount } from "@/lib/connections/send";
 
 const TRASH_SWEEP_LIMIT = 5_000;
 /** Ids per UPDATE, under D1's 100 bound parameters per statement. */
@@ -21,8 +22,9 @@ const TRASH_UPDATE_BATCH = 90;
 /**
  * Sends the mailto: unsubscribe straight through the outbound provider so it
  * leaves from the mailbox that received the list mail but never lands in Sent
- * (or contacts). Returns false when the mailbox cannot send, so the caller can
- * hand the mailto back to the client instead.
+ * (or contacts). A connected Gmail mailbox sends it through Gmail, whose Sent
+ * keeps a copy as it would for any mail sent there. Returns false when the
+ * mailbox cannot send, so the caller can hand the mailto back to the client.
  */
 async function sendUnsubscribeEmail(env: CloudflareEnv, mailboxId: string, target: MailtoUnsubscribeTarget): Promise<boolean> {
 	const db = getDb(env);
@@ -35,8 +37,14 @@ async function sendUnsubscribeEmail(env: CloudflareEnv, mailboxId: string, targe
 	if (!mailbox) return false;
 	try {
 		const from = `${mailbox.localPart}@${mailbox.hostname}`;
+		const message = { from, to: [target.to], subject: target.subject, text: target.text };
+		const connected = await findConnectedSender(db, mailboxId, from);
+		if (connected) {
+			await sendStandaloneThroughConnectedAccount(env, db, connected, message);
+			return true;
+		}
 		await assertSendingConfigured(env, from);
-		await sendThroughProvider(env, { from, to: [target.to], subject: target.subject, text: target.text });
+		await sendThroughProvider(env, message);
 		return true;
 	} catch {
 		return false;

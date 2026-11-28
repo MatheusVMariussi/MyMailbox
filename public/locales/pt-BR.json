@@ -2284,5 +2284,8 @@
 	"connections.keepCopiesHint": "A caixa fica como arquivo local: para de sincronizar e não envia.",
 	"connections.deleteCopies": "Apagar as cópias daqui",
 	"connections.deleteCopiesHint": "Remove esta caixa e seus e-mails deste app. O Gmail continua com tudo.",
-	"account.connectAccount": "Conectar uma conta…"
+	"account.connectAccount": "Conectar uma conta…",
+	"account.providerGmail": "Conta do Gmail conectada",
+	"compose.gmailWarning.will": "Pelo Gmail, arquivos de até 15 MB vão anexados; os maiores vão como links de download válidos por 30 dias.",
+	"compose.gmailWarning.may": "Pelo Gmail, até 15 MB de arquivos no total vão anexados; o que passar disso vai como links de download válidos por 30 dias."
 }

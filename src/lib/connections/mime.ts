@@ -21,6 +21,12 @@ function bytesToWrappedBase64(bytes: Uint8Array): string {
 	return (btoa(binary).match(/.{1,76}/g) ?? []).join("\r\n");
 }
 
+/** A non-ASCII file name as an RFC 2047 encoded word, which Gmail and mail clients decode in the name parameters. */
+function headerSafeFilename(filename: string): string {
+	if (/^[\x20-\x7e]*$/.test(filename)) return filename;
+	return `=?UTF-8?B?${bytesToWrappedBase64(new TextEncoder().encode(filename)).replace(/\r\n/g, "")}?=`;
+}
+
 /** Text parts go out base64-encoded: UTF-8 bodies stay intact through any relay, and no line is too long. */
 function textPart(contentType: string, text: string) {
 	return { contentType, data: bytesToWrappedBase64(new TextEncoder().encode(text)), encoding: "base64" as const, charset: "UTF-8" };
@@ -29,8 +35,8 @@ function textPart(contentType: string, text: string) {
 /**
  * The RFC 5322 message for a send that goes through a connected account's own provider (Gmail), from
  * the same structure the Cloudflare binding takes: text and HTML alternatives, attachments and inline
- * images (by Content-ID), threading headers. Non-ASCII names and subjects are RFC 2047 encoded. Returns
- * the message as base64url, as Gmail's `raw` field wants it.
+ * images (by Content-ID), threading headers. Non-ASCII names and subjects are RFC 2047 encoded and every
+ * part is base64, so the text returned is plain ASCII.
  */
 export function buildRawMessage(message: OutboundProviderMessage, options: { messageId: string; date?: Date }): string {
 	const mime = createMimeMessage();
@@ -52,12 +58,12 @@ export function buildRawMessage(message: OutboundProviderMessage, options: { mes
 	for (const attachment of message.attachments ?? []) {
 		const inline = attachment.disposition === "inline" && !!attachment.contentId;
 		mime.addAttachment({
-			filename: attachment.filename,
+			filename: headerSafeFilename(attachment.filename),
 			contentType: attachment.type || "application/octet-stream",
 			data: bytesToWrappedBase64(new Uint8Array(attachment.content)),
 			inline,
 			...(inline ? { headers: { "Content-ID": `<${attachment.contentId!.replace(/^<|>$/g, "")}>` } } : {}),
 		});
 	}
-	return mime.asEncoded();
+	return mime.asRaw();
 }

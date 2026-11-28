@@ -26,13 +26,17 @@ function stubGoogle(t) {
 	globalThis.fetch = async (input, init = {}) => {
 		const url = new URL(String(input));
 		if (url.host === "oauth2.googleapis.com" && url.pathname === "/token") return Response.json({ access_token: "ya29.test", expires_in: 3600 });
-		if (url.pathname.endsWith("/messages/send")) {
-			const body = JSON.parse(init.body);
-			sends.push(body);
-			return Response.json({ id: `g-sent-${sends.length}`, threadId: body.threadId ?? `t-new-${sends.length}`, labelIds: ["SENT"] });
+		if (url.pathname === "/upload/gmail/v1/users/me/messages/send") {
+			assert.equal(url.searchParams.get("uploadType"), "multipart");
+			const boundary = init.headers["Content-Type"].match(/boundary=(.+)$/)[1];
+			const [, metadataPart, messagePart] = init.body.split(`--${boundary}`);
+			const metadata = JSON.parse(metadataPart.split("\r\n\r\n")[1]);
+			const mime = messagePart.slice(messagePart.indexOf("\r\n\r\n") + 4);
+			sends.push({ threadId: metadata.threadId, mime });
+			return Response.json({ id: `g-sent-${sends.length}`, threadId: metadata.threadId ?? `t-new-${sends.length}`, labelIds: ["SENT"] });
 		}
 		if (/\/messages\/g-sent-\d+$/.test(url.pathname) && url.searchParams.get("format") === "metadata") {
-			const raw = Buffer.from(sends.at(-1).raw, "base64url").toString("utf8");
+			const raw = sends.at(-1).mime;
 			const messageId = raw.match(/^Message-ID: (.+)$/m)?.[1]?.trim();
 			return Response.json({ payload: { headers: [{ name: "Message-ID", value: messageId }] } });
 		}
@@ -73,7 +77,7 @@ test("a send from the Gmail mailbox goes out through Gmail and is linked, not im
 
 	assert.equal(ctx.cloudflareSends.length, 0, "Cloudflare is not involved");
 	assert.equal(sends.length, 1);
-	const raw = Buffer.from(sends[0].raw, "base64url").toString("utf8");
+	const raw = sends[0].mime;
 	assert.match(raw, /^From: .*<owner\.name@gmail\.com>/m);
 	assert.match(raw, /^To: .*<ana@example\.com>/m);
 	const row = ctx.sqlite.prepare("SELECT status, provider_message_id FROM messages WHERE id = ?").get(result.id ?? result.messageId ?? ctx.sqlite.prepare("SELECT id FROM messages WHERE mailbox_id = ?").get(ctx.connection.mailboxId).id);
@@ -94,7 +98,7 @@ test("a reply joins the Gmail thread of the message it answers", async (t) => {
 	`);
 	await app.sendEmail(ctx.env, { userId: "owner", mailboxId: ctx.connection.mailboxId, from: "owner.name@gmail.com", to: "ana@example.com", subject: "Re: Pergunta", text: "Resposta", inReplyTo: "<orig@mail.example.com>", references: "<orig@mail.example.com>" });
 	assert.equal(sends[0].threadId, "t-parent");
-	assert.match(Buffer.from(sends[0].raw, "base64url").toString("utf8"), /^In-Reply-To: <orig@mail\.example\.com>/m);
+	assert.match(sends[0].mime, /^In-Reply-To: <orig@mail\.example\.com>/m);
 });
 
 test("other mailboxes keep sending through Cloudflare", async (t) => {

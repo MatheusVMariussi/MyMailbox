@@ -79,6 +79,7 @@ export async function fetchMailboxOptions(force = false): Promise<MailboxOption[
 				permission: m.permission,
 				isPrimary: m.isPrimary,
 				senderAddresses: m.senderAddresses,
+				provider: m.provider ?? null,
 			}));
 			if (requestGeneration === cacheGeneration) {
 				mailboxesCache = items;

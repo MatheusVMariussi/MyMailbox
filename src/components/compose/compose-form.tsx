@@ -191,6 +191,8 @@ export function ComposeForm({
 	const fromAddr = selectedMailbox && selectedFrom
 		? formatEmailAddress(selectedFrom, selectedMailbox.displayName)
 		: "";
+	// Only the connected account's own address goes out through Gmail.
+	const sendsThroughGmail = selectedMailbox?.provider === "gmail" && selectedFrom.toLowerCase() === `${selectedMailbox.localPart}@${selectedMailbox.hostname}`.toLowerCase();
 
 	useEffect(() => {
 		if (!toast) return;
@@ -711,6 +713,7 @@ export function ComposeForm({
 			attachments={attachments}
 			storedAttachments={storedAttachments}
 			cloudThresholdBytes={attachmentPolicy.cloudThresholdBytes}
+			gmailThresholdBytes={sendsThroughGmail ? attachmentPolicy.connectedThresholdBytes ?? 15_000_000 : undefined}
 			onRemove={(attachmentId) => setAttachments((current) => current.filter((item) => item.id !== attachmentId))}
 			onRemoveStored={(attachmentId) => void removeStoredAttachment(attachmentId)}
 		/>

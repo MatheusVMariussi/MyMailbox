@@ -41,6 +41,8 @@ export type MailboxOption = {
 	permission?: "read_only" | "send_as" | "send_on_behalf" | "full_access";
 	isPrimary?: boolean;
 	senderAddresses?: string[];
+	/** "gmail" for a connected account's mailbox: it sends and syncs through Gmail. */
+	provider?: "gmail" | null;
 };
 
 type MailboxContextValue = {

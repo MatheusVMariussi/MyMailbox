@@ -58,6 +58,11 @@ export async function listMailboxSenders(db: AppDatabase, mailbox: Pick<MailboxA
 	return senders;
 }
 
+/** "gmail" for a connected account's mailbox (its domain row is a provider's), null for this installation's own. */
+function mailboxProvider(domainStatus: string): "gmail" | null {
+	return domainStatus === "external" ? "gmail" : null;
+}
+
 export async function listAccessibleMailboxes(db: AppDatabase, user: Pick<SessionUser, "id" | "email" | "role">) {
 	const ownedRows = await db
 		.select({
@@ -76,6 +81,7 @@ export async function listAccessibleMailboxes(db: AppDatabase, user: Pick<Sessio
 			disabled: mailboxes.disabled,
 			createdAt: mailboxes.createdAt,
 			hostname: domains.hostname,
+			domainStatus: domains.status,
 			ownerLastSignInAt: users.lastSignInAt,
 			ownerDisabled: users.disabled,
 			ownerDeletedAt: users.deletedAt,
@@ -86,9 +92,10 @@ export async function listAccessibleMailboxes(db: AppDatabase, user: Pick<Sessio
 		.where(and(eq(mailboxes.userId, user.id), eq(mailboxes.disabled, false)));
 	const owned = ownedRows
 		.map((row) => {
-			const { avatarKey, ownerLastSignInAt, ownerDisabled, ownerDeletedAt, ...mailbox } = row;
+			const { avatarKey, ownerLastSignInAt, ownerDisabled, ownerDeletedAt, domainStatus, ...mailbox } = row;
 			return {
 				...mailbox,
+				provider: mailboxProvider(domainStatus),
 				hasAvatar: !!avatarKey,
 				status: row.type === "shared" ? "active" as const : getAccountStatus({ disabled: !!ownerDisabled, deletedAt: ownerDeletedAt }),
 				lastSignInAt: row.type === "shared" ? null : ownerLastSignInAt ?? null,
@@ -114,6 +121,7 @@ export async function listAccessibleMailboxes(db: AppDatabase, user: Pick<Sessio
 			disabled: mailboxes.disabled,
 			createdAt: mailboxes.createdAt,
 			hostname: domains.hostname,
+			domainStatus: domains.status,
 			permission: mailboxAccess.permission,
 		})
 		.from(mailboxAccess)
@@ -127,9 +135,10 @@ export async function listAccessibleMailboxes(db: AppDatabase, user: Pick<Sessio
 			),
 		);
 	const shared = sharedRows.map((row) => {
-		const { avatarKey, ...mailbox } = row;
+		const { avatarKey, domainStatus, ...mailbox } = row;
 		return {
 			...mailbox,
+			provider: mailboxProvider(domainStatus),
 			hasAvatar: !!avatarKey,
 			status: "active" as const,
 			lastSignInAt: null,

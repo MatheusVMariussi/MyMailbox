@@ -29,15 +29,43 @@ export function requestBodyLimit(maxMb: number): number {
 	return Math.ceil((maxMb * 1_000_000 * 4) / 3) + 5 * 1024 * 1024;
 }
 
+/** What one sending path carries as real attachments; anything past it goes as a download link. */
+export type DeliveryLimits = {
+	/** Largest single file sent as an attachment. */
+	directMaxBytes: number;
+	/** Budget for the whole encoded message (base64 grows files by a third). */
+	messageMaxBytes: number;
+	/** Named in the error when even links cannot fit the message. */
+	label: string;
+};
+
+/** Cloudflare Email Sending: 5 MiB per message, so files over 3 MB become links. */
+export const CLOUDFLARE_DELIVERY: DeliveryLimits = {
+	directMaxBytes: CLOUD_ATTACHMENT_THRESHOLD_BYTES,
+	messageMaxBytes: CLOUDFLARE_MESSAGE_LIMIT_BYTES,
+	label: "Cloudflare's 5 MiB",
+};
+
+/**
+ * A connected Gmail account (messages.send upload, 35 MB per message). Gmail would take 25 MB of files,
+ * but the Worker holds each file, its base64 and the whole message in memory at once, so files go as
+ * attachments up to about 15 MB in total and as links beyond that.
+ */
+export const GMAIL_DELIVERY: DeliveryLimits = {
+	directMaxBytes: 15_000_000,
+	messageMaxBytes: 21 * 1024 * 1024,
+	label: "Gmail's",
+};
+
 /**
  * For each file, true when it must go as a Shared Files link instead of an attachment.
- * `baseBytes` is the size of the message without its files (Cloudflare counts the whole encoded message).
+ * `baseBytes` is the size of the message without its files (the provider counts the whole encoded message).
  */
-export function planAttachmentDelivery(sizes: number[], baseBytes: number): boolean[] {
+export function planAttachmentDelivery(sizes: number[], baseBytes: number, limits: DeliveryLimits = CLOUDFLARE_DELIVERY): boolean[] {
 	let used = baseBytes;
 	return sizes.map((size) => {
 		const encoded = Math.ceil(size / 3) * 4 + 2048;
-		const direct = size <= CLOUD_ATTACHMENT_THRESHOLD_BYTES && used + encoded <= CLOUDFLARE_MESSAGE_LIMIT_BYTES - MIME_SAFETY_MARGIN_BYTES;
+		const direct = size <= limits.directMaxBytes && used + encoded <= limits.messageMaxBytes - MIME_SAFETY_MARGIN_BYTES;
 		if (direct) used += encoded;
 		return !direct;
 	});

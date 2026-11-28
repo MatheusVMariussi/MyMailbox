@@ -85,3 +85,12 @@ export async function sendThroughConnectedAccount(
 	const actual = normalizeMessageId(await client.getMessageHeader(sent.id, "Message-ID").catch(() => null));
 	return { messageId: actual ?? ownMessageId };
 }
+
+/**
+ * A one-off message from a connected address that is not one of the user's own sends (a mailto:
+ * unsubscribe). Gmail files it in its Sent, and the next sync brings that copy in like any other.
+ */
+export async function sendStandaloneThroughConnectedAccount(env: CloudflareEnv, db: AppDatabase, account: ConnectedAccount, message: OutboundProviderMessage): Promise<void> {
+	const domain = account.email.slice(account.email.lastIndexOf("@") + 1);
+	await createAccountGmailClient(env, db, account).sendRawMessage(buildRawMessage(message, { messageId: `${newId("mm")}@${domain}`, date: new Date() }));
+}

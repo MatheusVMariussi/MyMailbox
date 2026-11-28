@@ -23,6 +23,7 @@ import { assertNoSuppressedRecipients, dropSuppressedRecipients } from "@/lib/de
 import { resolveProjectSafely } from "@/lib/projects/service";
 import { outboundMessageSize } from "./message-size-utils";
 import { findConnectedSender, sendThroughConnectedAccount } from "@/lib/connections/send";
+import { CLOUDFLARE_DELIVERY, GMAIL_DELIVERY } from "@/lib/email/attachment-limits";
 
 export type SendEmailInput = {
 	userId: string;
@@ -250,7 +251,7 @@ async function deliverEmail(env: CloudflareEnv, delivery: PreparedDelivery): Pro
 		// A connected account's mailbox (Gmail) sends through Gmail itself; everything else through Cloudflare.
 		const connectedSender = await findConnectedSender(db, mailboxId, from);
 		if (!connectedSender) await assertSendingConfigured(env, from);
-		// Files past Cloudflare's 5 MiB message cap go out as download links; the admin's outgoing limit still applies.
+		// Files past the sending path's message budget go out as download links; the admin's outgoing limit still applies.
 		const prepared = await prepareOutboundAttachments(env, attachments, {
 			subject: input.subject,
 			html: input.html,
@@ -258,7 +259,7 @@ async function deliverEmail(env: CloudflareEnv, delivery: PreparedDelivery): Pro
 			headers,
 			publicOrigin: input.publicOrigin,
 			locale: input.locale,
-		});
+		}, connectedSender ? GMAIL_DELIVERY : CLOUDFLARE_DELIVERY);
 		if (prepared.text !== input.text || prepared.html !== input.html) {
 			await db.update(messages).set({ textBody: prepared.text ?? null, htmlBody: prepared.html ?? null }).where(eq(messages.id, messageId));
 		}

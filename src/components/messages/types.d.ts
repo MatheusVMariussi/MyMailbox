@@ -48,6 +48,8 @@ export type MessageListRowProps = {
 	cursor?: boolean;
 	/** Some row is checked, so every row shows its checkbox instead of its project dot. */
 	selectionMode?: boolean;
+	/** The row's mailbox belongs to a connected account, shown while several inboxes are listed together. */
+	sourceProvider?: "gmail" | null;
 };
 
 export type RowMessageAction = "archive" | "trash" | "read" | "unread" | "inbox" | "delete" | "spam" | "label" | "unlabel" | "move";

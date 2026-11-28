@@ -15,6 +15,11 @@ Connections are made by each user under **Settings → Connected accounts**, aft
   but Google does not let it delete anything permanently. "Delete forever" here removes the copy in
   MyMailbox and leaves the message in Gmail's Trash, which Gmail empties after 30 days.
 - **First import.** Everything except Trash, Spam and Drafts.
+- **Attachments.** Sent through Gmail, files go as real attachments up to about 15 MB in total (the
+  Worker holds the whole message in memory); larger files go as 30-day download links, as they do above
+  3 MB for mail sent through Cloudflare.
+- **Unsubscribing.** A mailto: unsubscribe from a connected inbox is sent through Gmail and appears in
+  Gmail's Sent folder.
 - **Staying in sync.** New Gmail mail and changes made in Gmail arrive within five minutes, on the
   scheduled sync. Changes made here reach Gmail within seconds.
 - **Not synced.**
