@@ -4,7 +4,7 @@ import Link from "next/link";
 import { confirmDestructive, alertDialog } from "@/components/ui/confirm-dialog";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { MouseEvent } from "react";
+import type { ChangeEvent, MouseEvent } from "react";
 import { ChevronLeft, ChevronRight, ListFilter, Mail, MailOpen, Paperclip, Star, Trash2 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { Button } from "@/components/ui/button";
@@ -70,6 +70,7 @@ import { useScopeLabels } from "./use-scope-labels";
 import { ListEmptyState } from "./list-empty-state";
 import { useListKeyboard } from "./use-list-keyboard";
 import { toPathSegment } from "./reading-pane-utils";
+import { applyRowSelection, getSelectionRange, isRangeSelectEvent, toSelectedRow } from "./message-selection-utils";
 import { useHotkeys } from "@/components/shortcuts/use-hotkeys";
 import { useShortcutsActive } from "@/components/shortcuts/shortcuts-enabled-context";
 import { getUserTimeZone, zonedDateFields } from "@/lib/time/utils";
@@ -226,6 +227,12 @@ function MessageListRowComponent({
 	const toggleStar = useCallback(() => {
 		void toggleMessageStar(message.id, !starred).then((result) => setStarred(result.starred)).catch(() => alertDialog(t("message.error.star")));
 	}, [message.id, starred, t]);
+	// Shift+click (or Shift+Space) on a checkbox extends the selection from the last row toggled.
+	const changeSelected = (event: ChangeEvent<HTMLInputElement>) => onSelectedChange(message.id, event.target.checked, isRangeSelectEvent(event.nativeEvent));
+	// Shift+mousedown would also stretch the page's text selection over the rows in between.
+	const keepTextSelection = (event: MouseEvent<HTMLInputElement>) => {
+		if (event.shiftKey) event.preventDefault();
+	};
 
 	function onMessageNavigate(event: MouseEvent<HTMLAnchorElement>) {
 		if (selectionMode && touchTap.current) {
@@ -296,7 +303,8 @@ function MessageListRowComponent({
 					)}
 					<Checkbox
 						checked={selected}
-						onChange={(event) => onSelectedChange(message.id, event.target.checked)}
+						onChange={changeSelected}
+						onMouseDown={keepTextSelection}
 						className={clsx(
 							"absolute inset-0 h-4 w-4 rounded border-line-strong transition-opacity duration-150 focus-visible:opacity-100 motion-reduce:transition-none [@media(hover:none)]:static [@media(hover:none)]:h-5 [@media(hover:none)]:w-5",
 							showCheckbox ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100",
@@ -478,7 +486,8 @@ function MessageListRowComponent({
 			<div role="listitem" data-message-row={message.id} className={className}>
 				<Checkbox
 					checked={selected}
-					onChange={(event) => onSelectedChange(message.id, event.target.checked)}
+					onChange={changeSelected}
+					onMouseDown={keepTextSelection}
 					className="relative z-10 h-4 w-4 rounded border-line-strong"
 					aria-label={t("list.selectMessage")}
 				/>
@@ -500,7 +509,8 @@ function MessageListRowComponent({
 		>
 			<Checkbox
 				checked={selected}
-				onChange={(event) => onSelectedChange(message.id, event.target.checked)}
+				onChange={changeSelected}
+				onMouseDown={keepTextSelection}
 				className="relative z-10 h-4 w-4 rounded border-line-strong"
 				aria-label={t("list.selectFrom", { sender: party })}
 			/>
@@ -705,15 +715,15 @@ export function MessageFolderPage({
 		setOffset(nextOffset);
 	}, [isLoading, offset, messages.length, total, limit, setOffset]);
 
-	const updateSelectedMessage = useCallback((messageId: string, selected: boolean) => {
-		const message = messages.find((item) => item.id === messageId);
-		if (!message) return;
-
-		setSelectedMessages((current) => {
-			if (!selected) return current.filter((item) => item.id !== messageId);
-			if (current.some((item) => item.id === messageId)) return current;
-			return [...current, { id: message.id, read: message.read && !(message.threadUnread ?? 0) }];
-		});
+	// The last row whose checkbox was toggled; a Shift+click extends the selection from it.
+	const selectionAnchor = useRef<string | null>(null);
+	const updateSelectedMessage = useCallback((messageId: string, selected: boolean, extend = false) => {
+		const ids = messages.map((message) => message.id);
+		if (!ids.includes(messageId)) return;
+		const rangeIds = new Set((extend && getSelectionRange(ids, selectionAnchor.current, messageId)) || [messageId]);
+		selectionAnchor.current = messageId;
+		const rows = messages.filter((message) => rangeIds.has(message.id)).map(toSelectedRow);
+		setSelectedMessages((current) => applyRowSelection(current, rows, selected));
 	}, [messages, setSelectedMessages]);
 
 	const handleMessageAction = useCallback((messageId: string, action: RowMessageAction, labelId?: string) => {
@@ -748,7 +758,7 @@ export function MessageFolderPage({
 
 			const next = new Map(current.map((message) => [message.id, message]));
 			for (const message of messages) {
-				next.set(message.id, { id: message.id, read: message.read && !(message.threadUnread ?? 0) });
+				next.set(message.id, toSelectedRow(message));
 			}
 			return Array.from(next.values());
 		});

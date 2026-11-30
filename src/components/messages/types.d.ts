@@ -28,7 +28,8 @@ export type MessageListRowProps = {
 	opening?: boolean;
 	compact?: boolean;
 	currentAccountName?: string;
-	onSelectedChange: (messageId: string, selected: boolean) => void;
+	/** `extend` (Shift held) applies `selected` to every row from the last one toggled to this one. */
+	onSelectedChange: (messageId: string, selected: boolean, extend?: boolean) => void;
 	/** `labelId` goes with `label`, `unlabel` and `move`. */
 	onMessageAction: (messageId: string, action: RowMessageAction, labelId?: string) => Promise<void>;
 	onOpening?: (messageId: string) => void;
