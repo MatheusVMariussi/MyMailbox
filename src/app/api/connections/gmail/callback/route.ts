@@ -5,6 +5,8 @@ import { getSessionTokenFromRequestHeaders } from "@/lib/auth/session";
 import { getPublicOrigin } from "@/lib/auth/webauthn/config";
 import { getEnv } from "@/lib/cloudflare";
 import { ConnectionTakenError, connectGmailAccount, MissingRefreshTokenError } from "@/lib/connections/accounts";
+import { createGmailClient } from "@/lib/connections/gmail-api";
+import { startGmailWatch } from "@/lib/connections/gmail-push";
 import { consumeGmailAuthorization, exchangeGmailCode, getGoogleOAuthConfig } from "@/lib/connections/gmail-oauth";
 import { connectionResultPath, hasGmailAccess, type ConnectionErrorCode } from "@/lib/connections/gmail-oauth-utils";
 import { requestConnectedSync } from "@/lib/connections/sync-queue";
@@ -40,6 +42,7 @@ export async function GET(request: Request) {
 		const tokens = await exchangeGmailCode(config, code, authorization.codeVerifier);
 		if (!hasGmailAccess(tokens.scope)) return fail("missing_scope");
 		const result = await connectGmailAccount(env, { user: { id: user.id, name: user.name ?? null }, tokens });
+		await startGmailWatch(env, createGmailClient(async () => tokens.accessToken), result.accountId);
 		await requestConnectedSync(env, [result.mailboxId]);
 		return back({ connected: result.email });
 	} catch (error) {

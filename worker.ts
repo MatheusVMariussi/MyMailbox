@@ -40,6 +40,8 @@ import { runCalendarReminders } from "./src/lib/calendar/reminders";
 import { runDeliverabilityDaily } from "./src/lib/deliverability/daily";
 import { isConnectedSyncMessage } from "./src/lib/connections/sync-queue";
 import { enqueueDueConnectedSyncs, runConnectedSync } from "./src/lib/connections/sync";
+import { renewGmailWatches } from "./src/lib/connections/gmail-push";
+import { isWatchRenewalTick } from "./src/lib/connections/gmail-push-utils";
 import { isMissingTableError } from "./src/lib/database-errors";
 import { guardMtaStsHost, isMtaStsHost } from "./src/lib/deliverability/mta-sts";
 export { RealtimeHub } from "./src/lib/realtime/hub";
@@ -184,6 +186,8 @@ export default {
 		ctx.waitUntil(enqueueDueConnectedSyncs(env).catch((error) => {
 			if (!isMissingTableError(error)) console.error("Connected account sync scheduling failed", error);
 		}));
+		// Gmail push (Pub/Sub): each watch is renewed hourly; without GMAIL_PUBSUB_TOPIC this does nothing.
+		if (isWatchRenewalTick(controller.cron, controller.scheduledTime)) ctx.waitUntil(renewGmailWatches(env).catch((error) => console.error("Gmail watch renewal failed", error)));
 		if (controller.cron === "0 2 * * *") ctx.waitUntil(runAccountRetention(env, new Date(controller.scheduledTime)));
 		if (controller.cron === "0 2 * * *") ctx.waitUntil(purgeExpiredAuthRows(env, new Date(controller.scheduledTime)));
 		if (controller.cron === "0 2 * * *") ctx.waitUntil(runJmapChangeRetention(env, new Date(controller.scheduledTime)));

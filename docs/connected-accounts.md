@@ -25,8 +25,9 @@ Connections are made by each user under **Settings → Connected accounts**, aft
   3 MB for mail sent through Cloudflare.
 - **Unsubscribing.** A mailto: unsubscribe from a connected inbox is sent through Gmail and appears in
   Gmail's Sent folder.
-- **Staying in sync.** New Gmail mail and changes made in Gmail arrive within five minutes, on the
-  scheduled sync. Changes made here reach Gmail within seconds.
+- **Staying in sync.** Changes made here reach Gmail within seconds. New Gmail mail and changes made in
+  Gmail arrive within seconds when instant delivery is set up (below), and otherwise within five
+  minutes, on the scheduled sync.
 - **Not synced.**
   - Gmail drafts.
   - Snoozing, which only exists in MyMailbox.
@@ -69,6 +70,29 @@ values below are set, the Connected accounts page explains that the feature is n
    For `npm run dev`, put the same three names in `.dev.vars`.
 5. **Migration.** Apply migration `0003_connected_accounts` from the database card in Admin, or run
    `wrangler d1 migrations apply DB --remote`.
+
+### Instant delivery (optional)
+
+Without it, Gmail changes arrive on the five-minute sync. With it, Gmail tells the installation through
+Google Cloud Pub/Sub, within seconds. It fits Pub/Sub's free tier.
+
+1. In the same Google Cloud project as the OAuth client, enable the **Cloud Pub/Sub API**.
+2. Create a **service account** (no roles), for example `mymailbox-pubsub-push`.
+3. Create a **topic**, for example `mymailbox-gmail`, without a default subscription. In its
+   permissions, give `gmail-api-push@system.gserviceaccount.com` the **Pub/Sub Publisher** role.
+4. Create a **push subscription** on the topic:
+   - endpoint `<APP_URL>/api/connections/gmail/push`;
+   - authentication on, with the service account from step 2;
+   - audience exactly equal to the endpoint;
+   - expiration "never", and retry with exponential backoff.
+5. Add two values to `vars` in `wrangler.install.json`, then deploy:
+   - `GMAIL_PUBSUB_TOPIC`: `projects/<project id>/topics/mymailbox-gmail`;
+   - `GMAIL_PUSH_SERVICE_ACCOUNT`: the service account's email.
+
+Each connected mailbox is watched as soon as it connects, and every watch is renewed hourly, so
+accounts connected before this was set up start within the hour. The endpoint accepts only tokens that
+Google signed for that service account and audience. A push only asks for a sync run, which then reads
+Gmail with the account's own access.
 
 `CONNECTED_ACCOUNTS_KEY` encrypts every stored Google token (AES-256-GCM). If it is lost or changed, the
 stored tokens can no longer be read and each account must be reconnected; the imported mail is kept.

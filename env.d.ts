@@ -50,4 +50,8 @@ interface CloudflareEnv {
 	GOOGLE_CLIENT_SECRET?: string;
 	/** 32 random bytes in base64 (`openssl rand -base64 32`); encrypts connected accounts' OAuth tokens in D1. Keep this secret. */
 	CONNECTED_ACCOUNTS_KEY?: string;
+	/** Pub/Sub topic Gmail publishes mailbox changes to (`projects/<id>/topics/<name>`); unset, new mail waits for the five-minute sync. */
+	GMAIL_PUBSUB_TOPIC?: string;
+	/** Service account whose OIDC token the push subscription sends; the push route accepts no other signer. */
+	GMAIL_PUSH_SERVICE_ACCOUNT?: string;
 }

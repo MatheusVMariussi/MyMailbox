@@ -74,6 +74,7 @@ const EXEMPT = {
 	"setup/domain/mx/route.ts": "first-run setup, needs the SETUP_TOKEN secret and only works before any account exists",
 	"setup/prepare/route.ts": "first-run setup, needs the SETUP_TOKEN secret and only works before any account exists",
 	"seed/route.ts": "development seeding, refuses outside a fresh dev database",
+	"connections/gmail/push/route.ts": "Pub/Sub push, authenticated by Google's OIDC token for the configured service account and audience; reads no cookie",
 };
 const exemptReason = (relative) => Object.entries(EXEMPT).find(([prefix]) => relative === prefix || (prefix.endsWith("/") && relative.startsWith(prefix)))?.[1];
 // Handlers that read the session cookie themselves instead of through getCurrentUser must carry their own check.

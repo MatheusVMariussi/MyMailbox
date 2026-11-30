@@ -8,6 +8,7 @@ import { newId } from "@/lib/ids";
 import { decryptSecret, encryptSecret } from "@/lib/security/encryption";
 import { createGmailClient, type GmailClient } from "./gmail-api";
 import { ConnectionsNotConfiguredError, isGmailConnectionConfigured, ReauthRequiredError, refreshGmailAccessToken, revokeGoogleToken, type GoogleTokens } from "./gmail-oauth";
+import { gmailPushConfig } from "./gmail-push-utils";
 import { MAX_IMPORT_ATTEMPTS } from "./import-policy";
 import { isMissingTableError } from "@/lib/database-errors";
 
@@ -197,6 +198,14 @@ export async function disconnectConnectedAccount(
 	const db = getDb(env);
 	const [account] = await db.select().from(connectedAccounts).where(and(eq(connectedAccounts.id, input.accountId), eq(connectedAccounts.userId, input.userId))).limit(1);
 	if (!account) return false;
+	if (gmailPushConfig(env)) {
+		try {
+			await createAccountGmailClient(env, db, account).stopWatch();
+		} catch (error) {
+			// The watch lapses within 7 days anyway, and pushes for an unknown address are ignored.
+			console.warn("Gmail watch could not be stopped", { accountId: account.id, error });
+		}
+	}
 	try {
 		await revokeGoogleToken(await decryptSecret(account.refreshTokenEnc, env.CONNECTED_ACCOUNTS_KEY));
 	} catch (error) {

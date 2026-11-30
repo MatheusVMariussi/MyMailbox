@@ -59,6 +59,10 @@ export type GmailClient = {
 	untrashMessage(id: string): Promise<GmailMessageMeta | null>;
 	/** Sends an RFC 5322 message (as text); `threadId` files it in an existing Gmail conversation. */
 	sendRawMessage(rfc822: string, threadId?: string | null): Promise<GmailMessageMeta>;
+	/** Asks Gmail to publish this mailbox's changes to a Pub/Sub topic (lasts 7 days; calling again renews it). */
+	watch(topicName: string): Promise<{ historyId: string; expiration: string }>;
+	/** Ends the push notifications `watch` started. */
+	stopWatch(): Promise<void>;
 };
 
 type AccessTokenSource = (options?: { forceRefresh?: boolean }) => Promise<string>;
@@ -214,6 +218,14 @@ export function createGmailClient(getAccessToken: AccessTokenSource, fetchImpl: 
 				rawBody: { contentType: `multipart/related; boundary=${boundary}`, data },
 			});
 			return normalizeMeta(message);
+		},
+		async watch(topicName) {
+			// No label filter: archiving, reading and labelling must arrive too, not only new mail.
+			const result = await required<{ historyId?: string; expiration?: string }>("/watch", { method: "POST", body: { topicName } });
+			return { historyId: result.historyId ?? "", expiration: result.expiration ?? "" };
+		},
+		async stopWatch() {
+			await request("/stop", { method: "POST" });
 		},
 	};
 }
