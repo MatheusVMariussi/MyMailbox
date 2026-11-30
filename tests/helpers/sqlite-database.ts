@@ -7,6 +7,8 @@ import Database from "better-sqlite3";
  */
 type Row = Record<string, unknown>;
 
+const D1_MAX_BOUND_PARAMETERS = 100;
+
 function meta(info?: Database.RunResult) {
 	return {
 		duration: 0,
@@ -39,6 +41,11 @@ class SqlitePreparedStatement {
 	}
 
 	private statement() {
+		// D1 rejects a statement with more than 100 bound parameters; SQLite accepts thousands, so without
+		// this a batch sized past the limit passes every test and fails only in production.
+		if (this.params.length > D1_MAX_BOUND_PARAMETERS) {
+			throw new Error(`D1_ERROR: too many SQL variables (${this.params.length} bound, D1 allows ${D1_MAX_BOUND_PARAMETERS}): SQLITE_ERROR`);
+		}
 		const cache = (this.db as Database.Database & { __statements?: Map<string, Database.Statement> }).__statements
 			?? ((this.db as Database.Database & { __statements?: Map<string, Database.Statement> }).__statements = new Map());
 		let statement = cache.get(this.sql);

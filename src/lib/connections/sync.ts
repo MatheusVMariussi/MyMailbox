@@ -1,6 +1,7 @@
 import { and, count, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { getDb, type AppDatabase } from "@/db";
 import { connectedAccounts, connectedLabelMap, connectedMessageRefs, jmapChanges, labels, messages } from "@/db/schema";
+import { insertInBatches } from "@/lib/db-params";
 import { deleteMessageWithObjects } from "@/lib/email/message-cleanup";
 import { addMessageLabels, createLabel, deleteLabel, LabelError, loadMessageLabelIds, removeMessageLabels, updateLabel } from "@/lib/labels/service";
 import { DecryptionError, EncryptionKeyError } from "@/lib/security/encryption";
@@ -21,8 +22,6 @@ const MAX_LIST_PAGES = 50;
 const MAX_HISTORY_PAGES = 20;
 /** Past this many changed messages in one run, a full reconcile is cheaper than one fetch each. */
 const MAX_TOUCHED = 300;
-/** Rows per insert: D1 binds at most 100 parameters per statement. */
-const REF_INSERT_CHUNK = 15;
 const IMPORT_QUERY = "-in:drafts";
 const MAX_IMPORT_ATTEMPTS = 3;
 /** Known messages followed one by one in a full reconcile, per run. */
@@ -245,15 +244,13 @@ async function listPageIntoRefs(context: SyncContext, pageToken: string | undefi
 	const { db, client, account } = context;
 	const result = await client.listMessages({ query: IMPORT_QUERY, maxResults: LIST_PAGE_SIZE, pageToken });
 	for (const message of result.messages) listed?.add(message.id);
-	for (let index = 0; index < result.messages.length; index += REF_INSERT_CHUNK) {
-		const chunk = result.messages.slice(index, index + REF_INSERT_CHUNK);
-		await db.insert(connectedMessageRefs).values(chunk.map((message) => ({
-			accountId: account.id,
-			remoteId: message.id,
-			remoteThreadId: message.threadId,
-			state: "pending" as const,
-		}))).onConflictDoNothing();
-	}
+	// Each row binds 7 parameters (defaults included), so a fixed chunk of 15 went past D1's 100.
+	await insertInBatches(result.messages, (batch) => db.insert(connectedMessageRefs).values(batch.map((message) => ({
+		accountId: account.id,
+		remoteId: message.id,
+		remoteThreadId: message.threadId,
+		state: "pending" as const,
+	}))).onConflictDoNothing());
 	return result.nextPageToken;
 }
 

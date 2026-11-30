@@ -35,7 +35,7 @@ function rawMessage({ subject, from = "Sender <sender@example.net>", to = EMAIL,
 }
 
 /** An in-memory Gmail mailbox with a history log, recording every write call. */
-function fakeGmail() {
+function fakeGmail({ pageSize = 10 } = {}) {
 	const messages = new Map();
 	const labels = new Map([["Label_1", { id: "Label_1", name: "Work", type: "user" }]]);
 	const history = [];
@@ -46,12 +46,13 @@ function fakeGmail() {
 	const log = (record) => { historyId += 1; history.push({ id: String(historyId), ...record }); };
 	const client = {
 		async getProfile() { return { emailAddress: EMAIL, historyId: String(historyId), messagesTotal: messages.size }; },
-		// Gmail may return fewer than asked; pages of 10 make paging visible.
-		async listMessages({ pageToken }) {
+		// Gmail may return fewer than asked; pages of 10 by default make paging visible.
+		async listMessages({ pageToken, maxResults = pageSize }) {
+			const size = Math.min(pageSize, maxResults);
 			const visible = [...messages.values()].filter((m) => !["DRAFT", "SPAM", "TRASH"].some((label) => m.labelIds.includes(label)));
 			const start = Number(pageToken ?? 0);
-			const next = start + 10 < visible.length ? String(start + 10) : undefined;
-			return { messages: visible.slice(start, start + 10).map((m) => ({ id: m.id, threadId: m.threadId })), nextPageToken: next };
+			const next = start + size < visible.length ? String(start + size) : undefined;
+			return { messages: visible.slice(start, start + size).map((m) => ({ id: m.id, threadId: m.threadId })), nextPageToken: next };
 		},
 		async getRawMessage(id) { const m = messages.get(id); return m ? { ...meta(m), raw: m.raw } : null; },
 		async getMessageMeta(id) { const m = messages.get(id); return m ? meta(m) : null; },
@@ -111,7 +112,7 @@ function failingBucket(bucket, failingKeys) {
 	});
 }
 
-async function setup(t, { failingKeys = [] } = {}) {
+async function setup(t, { failingKeys = [], pageSize } = {}) {
 	const database = await newDatabase(t, seed);
 	const bucketRoot = mkdtempSync(join(tmpdir(), "mymailbox-sync-"));
 	t.after(() => rmSync(bucketRoot, { recursive: true, force: true }));
@@ -129,7 +130,7 @@ async function setup(t, { failingKeys = [] } = {}) {
 	// No test reaches the network (Gravatar lookups for new senders included).
 	globalThis.fetch = async () => { throw new Error("network disabled in tests"); };
 	t.after(() => { delete globalThis.__testEnv; globalThis.fetch = originalFetch; });
-	const gmail = fakeGmail();
+	const gmail = fakeGmail({ pageSize });
 	const connection = await app.connectGmailAccount(env, {
 		user: { id: "owner", name: "Owner" },
 		tokens: { accessToken: "a", expiresAt: new Date(Date.now() + 3_600_000), refreshToken: "1//r", scope: "x" },
@@ -293,6 +294,19 @@ test("the first import lists a mailbox page by page across runs", async (t) => {
 	assert.equal(ctx.account().status, "active");
 	assert.equal(ctx.account().import_total, 23);
 	assert.equal(ctx.sqlite.prepare("SELECT count(*) AS n FROM messages").get().n, 23);
+});
+
+test("a full Gmail page is listed in inserts that fit D1's 100 parameters", async (t) => {
+	// Real Gmail answers with up to 500 ids per page; the test database refuses statements past 100
+	// parameters as D1 does, which a fixed 15-row chunk (7 parameters a row) used to exceed.
+	const ctx = await setup(t, { pageSize: 500 });
+	for (let index = 0; index < 60; index++) ctx.gmail.add(`full${index}`, ["INBOX"]);
+	assert.equal(await ctx.sync(), "requeued");
+	const row = ctx.sqlite.prepare("SELECT status, import_total, last_error FROM connected_accounts WHERE id = ?").get(ctx.connection.accountId);
+	assert.deepEqual({ ...row }, { status: "importing", import_total: 60, last_error: null });
+	await ctx.syncUntilSettled();
+	assert.equal(ctx.account().status, "active");
+	assert.equal(ctx.sqlite.prepare("SELECT count(*) AS n FROM messages").get().n, 60);
 });
 
 test("a message that keeps failing is skipped instead of stalling the account", async (t) => {

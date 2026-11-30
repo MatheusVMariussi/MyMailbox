@@ -3,16 +3,16 @@ import type { SQL } from "drizzle-orm";
 import type { getDb } from "@/db";
 import { mailboxPromotionSettings, messages } from "@/db/schema";
 import { matchNothing } from "@/db/sql";
+import { selectInBatches } from "@/lib/db-params";
 
 type Db = ReturnType<typeof getDb>;
 export type PromotionMode = "off" | "show" | "separate";
 
 /** Modes of the mailboxes that have a settings row. A mailbox without a row is `off`. */
 export async function loadPromotionModes(db: Db, mailboxIds: string[]): Promise<Map<string, PromotionMode>> {
-	if (mailboxIds.length === 0) return new Map();
-	const rows = await db.select({ mailboxId: mailboxPromotionSettings.mailboxId, mode: mailboxPromotionSettings.mode })
+	const rows = await selectInBatches(mailboxIds, (batch) => db.select({ mailboxId: mailboxPromotionSettings.mailboxId, mode: mailboxPromotionSettings.mode })
 		.from(mailboxPromotionSettings)
-		.where(inArray(mailboxPromotionSettings.mailboxId, mailboxIds));
+		.where(inArray(mailboxPromotionSettings.mailboxId, batch)));
 	return new Map(rows.map((row) => [row.mailboxId, row.mode]));
 }
 

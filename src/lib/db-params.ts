@@ -2,6 +2,18 @@
 export const D1_MAX_BOUND_PARAMETERS = 100;
 
 type BatchQuery<Row> = PromiseLike<Row[]> & { toSQL(): { params: unknown[] } };
+type InsertQuery = PromiseLike<unknown> & { toSQL(): { params: unknown[] } };
+
+/**
+ * Writes `rows` as multi-row inserts that each stay under D1's limit. The parameters one row binds are
+ * measured on a one-row insert built by `build`, so columns filled by defaults are counted too.
+ */
+export async function insertInBatches<Item>(rows: readonly Item[], build: (batch: Item[]) => InsertQuery): Promise<void> {
+	if (rows.length === 0) return;
+	const perRow = Math.max(1, build(rows.slice(0, 1)).toSQL().params.length);
+	const size = Math.max(1, Math.floor(D1_MAX_BOUND_PARAMETERS / perRow));
+	for (let index = 0; index < rows.length; index += size) await build(rows.slice(index, index + size));
+}
 
 /**
  * Runs a query that filters on `inArray(column, batch)` once per batch of `ids`, so no statement
