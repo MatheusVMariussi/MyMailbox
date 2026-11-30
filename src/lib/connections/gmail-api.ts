@@ -29,7 +29,7 @@ export class GmailHistoryExpiredError extends Error {
 
 export type GmailProfile = { emailAddress: string; historyId: string; messagesTotal: number };
 export type GmailMessageRef = { id: string; threadId: string };
-export type GmailMessageMeta = { id: string; threadId: string; labelIds: string[]; historyId: string; internalDate: string };
+export type GmailMessageMeta = { id: string; threadId: string; labelIds: string[]; historyId: string; internalDate: string; sizeEstimate?: number };
 export type GmailRawMessage = GmailMessageMeta & { raw: string };
 export type GmailLabel = { id: string; name: string; type: "system" | "user"; color?: { backgroundColor?: string; textColor?: string } };
 

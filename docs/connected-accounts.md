@@ -15,6 +15,11 @@ Connections are made by each user under **Settings → Connected accounts**, aft
   but Google does not let it delete anything permanently. "Delete forever" here removes the copy in
   MyMailbox and leaves the message in Gmail's Trash, which Gmail empties after 30 days.
 - **First import.** Everything except Trash, Spam and Drafts.
+- **Messages that cannot be imported.** A message gets three tries, and a run that goes down while
+  importing it (a message too large for the Worker's memory, for example) counts as one. Once it has
+  failed, the rest of the mailbox goes first, and a retried message over 25 MB is not downloaded again.
+  A message left out stays in Gmail, and Connected accounts shows how many there are. A refused Gmail
+  request (rate limit, outage) does not use up a try.
 - **Attachments.** Sent through Gmail, files go as real attachments up to about 15 MB in total (the
   Worker holds the whole message in memory); larger files go as 30-day download links, as they do above
   3 MB for mail sent through Cloudflare.

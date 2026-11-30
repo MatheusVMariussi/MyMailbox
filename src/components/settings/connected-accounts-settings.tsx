@@ -143,6 +143,9 @@ export function ConnectedAccountsSettings() {
 							<div className="min-w-0 flex-1">
 								<p className="truncate font-mono text-sm text-ink">{account.email}</p>
 								<p className="mt-0.5 text-xs"><StatusLine account={account} /></p>
+								{account.importSkipped > 0 && (
+									<p className="mt-0.5 text-xs text-amber-700">{t("connections.skipped", { count: account.importSkipped })}</p>
+								)}
 							</div>
 							<div className="flex shrink-0 gap-2">
 								{(account.status === "reauth_required" || account.status === "error") && canConnect && (

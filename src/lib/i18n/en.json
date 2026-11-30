@@ -2258,6 +2258,8 @@
 	"connections.status.error": "Sync failed",
 	"connections.status.synced": "Synced {time}",
 	"connections.status.active": "Connected",
+	"connections.skipped.one": "{count} email could not be imported. It is still in Gmail.",
+	"connections.skipped.other": "{count} emails could not be imported. They are still in Gmail.",
 	"connections.reconnect": "Reconnect",
 	"connections.syncNowFor": "Sync {email} now",
 	"connections.disconnect": "Disconnect",

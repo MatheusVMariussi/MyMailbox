@@ -7,9 +7,9 @@ import { loadApp } from "./helpers/real-db.mjs";
 
 const { app, newDatabase } = await loadApp("connected-sync", `
 	export { openFileBucket } from "./tests/helpers/file-bucket.ts";
-	export { connectGmailAccount } from "./src/lib/connections/accounts.ts";
+	export { connectGmailAccount, listConnectedAccounts } from "./src/lib/connections/accounts.ts";
 	export { runConnectedSync } from "./src/lib/connections/sync.ts";
-	export { GmailHistoryExpiredError } from "./src/lib/connections/gmail-api.ts";
+	export { GmailApiError, GmailHistoryExpiredError } from "./src/lib/connections/gmail-api.ts";
 `);
 
 const KEY = Buffer.alloc(32, 5).toString("base64");
@@ -42,7 +42,13 @@ function fakeGmail({ pageSize = 10 } = {}) {
 	let historyId = 100;
 	let expired = false;
 	const calls = [];
-	const meta = (m) => ({ id: m.id, threadId: m.threadId, labelIds: [...m.labelIds], historyId: String(historyId), internalDate: m.internalDate });
+	// Downloading one of these brings the whole run down, as a Worker past its memory does: the error
+	// escapes the per-message handling, so only an attempt counted beforehand records it.
+	const crashing = new Set();
+	const rateLimited = new Set();
+	const sizes = new Map();
+	const downloads = new Map();
+	const meta = (m) => ({ id: m.id, threadId: m.threadId, labelIds: [...m.labelIds], historyId: String(historyId), internalDate: m.internalDate, sizeEstimate: sizes.get(m.id) ?? m.raw.length });
 	const log = (record) => { historyId += 1; history.push({ id: String(historyId), ...record }); };
 	const client = {
 		async getProfile() { return { emailAddress: EMAIL, historyId: String(historyId), messagesTotal: messages.size }; },
@@ -54,7 +60,13 @@ function fakeGmail({ pageSize = 10 } = {}) {
 			const next = start + size < visible.length ? String(start + size) : undefined;
 			return { messages: visible.slice(start, start + size).map((m) => ({ id: m.id, threadId: m.threadId })), nextPageToken: next };
 		},
-		async getRawMessage(id) { const m = messages.get(id); return m ? { ...meta(m), raw: m.raw } : null; },
+		async getRawMessage(id) {
+			downloads.set(id, (downloads.get(id) ?? 0) + 1);
+			if (crashing.has(id)) throw new Error(`run brought down while downloading ${id}`);
+			if (rateLimited.has(id)) throw new app.GmailApiError(429, "rateLimitExceeded", "Gmail API GET failed (429)");
+			const m = messages.get(id);
+			return m ? { ...meta(m), raw: m.raw } : null;
+		},
 		async getMessageMeta(id) { const m = messages.get(id); return m ? meta(m) : null; },
 		async getMessageHeader() { return null; },
 		async listHistory(start) {
@@ -82,6 +94,10 @@ function fakeGmail({ pageSize = 10 } = {}) {
 		calls,
 		labels,
 		messages,
+		crashing,
+		rateLimited,
+		sizes,
+		downloads,
 		add(id, labelIds, subject = id, internalDate = "1795800000000") {
 			const m = { id, threadId: `t-${id}`, labelIds, raw: rawMessage({ subject, messageId: `${id}@mail.gmail.com` }), internalDate };
 			messages.set(id, m);
@@ -307,6 +323,56 @@ test("a full Gmail page is listed in inserts that fit D1's 100 parameters", asyn
 	await ctx.syncUntilSettled();
 	assert.equal(ctx.account().status, "active");
 	assert.equal(ctx.sqlite.prepare("SELECT count(*) AS n FROM messages").get().n, 60);
+});
+
+test("a message that brings the run down is counted, retried after the rest, then skipped", async (t) => {
+	const ctx = await setup(t);
+	ctx.gmail.add("bomb", ["INBOX"]);
+	for (let index = 0; index < 4; index++) ctx.gmail.add(`ok${index}`, ["INBOX"]);
+	ctx.gmail.crashing.add("bomb");
+	let crashes = 0;
+	for (let run = 0; run < 10 && ctx.account().status !== "active"; run++) {
+		try {
+			await ctx.sync();
+		} catch {
+			crashes += 1;
+		}
+	}
+	assert.equal(ctx.account().status, "active", "the import ends instead of retrying the same message forever");
+	assert.equal(crashes, 3, "each attempt counts although the run went down before it could record a failure");
+	const bomb = ctx.sqlite.prepare("SELECT state, attempts, message_id FROM connected_message_refs WHERE remote_id = 'bomb'").get();
+	assert.deepEqual({ ...bomb }, { state: "tombstone", attempts: 3, message_id: null });
+	assert.equal(ctx.sqlite.prepare("SELECT count(*) AS n FROM messages").get().n, 4);
+	assert.equal(ctx.gmail.downloads.get("ok0"), 1, "the healthy messages go first and are fetched once");
+	const [view] = await app.listConnectedAccounts(app.getDb(ctx.env), "owner");
+	assert.equal(view.importSkipped, 1, "the settings page can say how many messages were left out");
+});
+
+test("a retried message past the size limit is skipped without downloading it again", async (t) => {
+	const ctx = await setup(t);
+	ctx.gmail.add("huge", ["INBOX"]);
+	ctx.gmail.add("small", ["INBOX"]);
+	ctx.gmail.crashing.add("huge");
+	ctx.gmail.sizes.set("huge", 40 * 1024 * 1024);
+	await assert.rejects(ctx.sync());
+	await ctx.syncUntilSettled();
+	assert.equal(ctx.account().status, "active");
+	assert.equal(ctx.gmail.downloads.get("huge"), 1, "a message that already failed and is this large is not fetched again");
+	const huge = ctx.sqlite.prepare("SELECT state, attempts FROM connected_message_refs WHERE remote_id = 'huge'").get();
+	assert.deepEqual({ ...huge }, { state: "tombstone", attempts: 3 });
+	assert.equal(ctx.local("small").status, "received");
+});
+
+test("Gmail refusing a download (rate limit) does not use up the message's tries", async (t) => {
+	const ctx = await setup(t);
+	ctx.gmail.add("busy", ["INBOX"]);
+	ctx.gmail.rateLimited.add("busy");
+	for (let run = 0; run < 4; run++) await assert.rejects(ctx.sync(), /429/);
+	const ref = ctx.sqlite.prepare("SELECT state, attempts FROM connected_message_refs WHERE remote_id = 'busy'").get();
+	assert.deepEqual({ ...ref }, { state: "pending", attempts: 0 }, "four refusals in a row leave it pending with every try");
+	ctx.gmail.rateLimited.delete("busy");
+	await ctx.syncUntilSettled();
+	assert.equal(ctx.local("busy").status, "received");
 });
 
 test("a message that keeps failing is skipped instead of stalling the account", async (t) => {

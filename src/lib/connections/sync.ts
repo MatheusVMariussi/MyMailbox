@@ -10,6 +10,7 @@ import { GmailApiError, GmailHistoryExpiredError, type GmailClient, type GmailLa
 import { isImportable, labelSnapshot, localLabelColor, localStateFromLabels, parseLabelSnapshot, sameLabels, type MailDirection } from "./gmail-labels-utils";
 import { ConnectionsNotConfiguredError, ReauthRequiredError } from "./gmail-oauth";
 import { importConnectedMessage } from "./import";
+import { LARGE_RETRY_BYTES, MAX_IMPORT_ATTEMPTS } from "./import-policy";
 import { enqueueConnectedSync } from "./sync-queue";
 import { currentChangeSeq, pushMessageState, runConnectedWriteback } from "./writeback";
 
@@ -23,7 +24,6 @@ const MAX_HISTORY_PAGES = 20;
 /** Past this many changed messages in one run, a full reconcile is cheaper than one fetch each. */
 const MAX_TOUCHED = 300;
 const IMPORT_QUERY = "-in:drafts";
-const MAX_IMPORT_ATTEMPTS = 3;
 /** Known messages followed one by one in a full reconcile, per run. */
 const MAX_RECONCILE_FOLLOWS = 200;
 
@@ -270,7 +270,27 @@ async function importPending(context: SyncContext, options: { notify: boolean })
 	const { env, db, client, account, labelMap } = context;
 	const pending = await db.select().from(connectedMessageRefs).where(and(eq(connectedMessageRefs.accountId, account.id), eq(connectedMessageRefs.state, "pending"))).orderBy(connectedMessageRefs.attempts, connectedMessageRefs.id).limit(IMPORT_BATCH);
 	for (const ref of pending) {
-		const remote = await client.getRawMessage(ref.remoteId);
+		if (ref.attempts >= MAX_IMPORT_ATTEMPTS) {
+			await leaveOutOfImport(context, ref, "its last try brought the run down");
+			continue;
+		}
+		if (ref.attempts > 0 && await tooLargeToRetry(client, ref.remoteId)) {
+			await leaveOutOfImport(context, ref, `it failed before and is over ${LARGE_RETRY_BYTES / 1048576} MB`);
+			continue;
+		}
+		// Counted before the download: a message that takes the Worker past its memory or CPU never reaches
+		// the catch below, and would otherwise head every run, forever. Pending refs are read fewest
+		// attempts first, so the rest of the mailbox goes ahead of a retry.
+		const attempts = ref.attempts + 1;
+		await db.update(connectedMessageRefs).set({ attempts, updatedAt: context.now }).where(eq(connectedMessageRefs.id, ref.id));
+		let remote: Awaited<ReturnType<GmailClient["getRawMessage"]>>;
+		try {
+			remote = await client.getRawMessage(ref.remoteId);
+		} catch (error) {
+			// Gmail refusing the request (rate limit, outage, revoked access) says nothing about the message.
+			if (isRequestFailure(error)) await db.update(connectedMessageRefs).set({ attempts: ref.attempts }).where(eq(connectedMessageRefs.id, ref.id));
+			throw error;
+		}
 		if (!remote) {
 			await db.delete(connectedMessageRefs).where(eq(connectedMessageRefs.id, ref.id));
 			continue;
@@ -285,9 +305,8 @@ async function importPending(context: SyncContext, options: { notify: boolean })
 			outcome = await importConnectedMessage(env, db, { accountEmail: account.email, mailboxId: account.mailboxId, userId: account.userId }, remote, { remoteLabelToLocal: labelMap, notify: options.notify });
 		} catch (error) {
 			// One message that keeps failing must not stall the rest: after a few tries it is skipped.
-			const attempts = ref.attempts + 1;
 			console.error(`Connected message ${ref.remoteId} failed to import (attempt ${attempts})`, error);
-			await db.update(connectedMessageRefs).set(attempts >= MAX_IMPORT_ATTEMPTS ? { attempts, state: "tombstone", updatedAt: context.now } : { attempts, updatedAt: context.now }).where(eq(connectedMessageRefs.id, ref.id));
+			if (attempts >= MAX_IMPORT_ATTEMPTS) await db.update(connectedMessageRefs).set({ state: "tombstone", updatedAt: context.now }).where(eq(connectedMessageRefs.id, ref.id));
 			continue;
 		}
 		// Already here (a reconnection keeping its copies, a restore): bring it to Gmail's current state.
@@ -302,6 +321,24 @@ async function importPending(context: SyncContext, options: { notify: boolean })
 	}
 	const [{ left }] = await db.select({ left: count() }).from(connectedMessageRefs).where(and(eq(connectedMessageRefs.accountId, account.id), eq(connectedMessageRefs.state, "pending")));
 	return left;
+}
+
+/** Gives up on a message: it stays in Gmail, and the settings page counts it (`importSkipped`). */
+async function leaveOutOfImport(context: SyncContext, ref: RefRow, reason: string): Promise<void> {
+	console.warn(`Connected message ${ref.remoteId} left out of the import: ${reason}`);
+	await context.db.update(connectedMessageRefs)
+		.set({ state: "tombstone", attempts: MAX_IMPORT_ATTEMPTS, updatedAt: context.now })
+		.where(eq(connectedMessageRefs.id, ref.id));
+}
+
+async function tooLargeToRetry(client: GmailClient, remoteId: string): Promise<boolean> {
+	const meta = await client.getMessageMeta(remoteId);
+	return (meta?.sizeEstimate ?? 0) > LARGE_RETRY_BYTES;
+}
+
+/** A request Gmail refused or that never reached it, as opposed to a message that cannot be imported. */
+function isRequestFailure(error: unknown): boolean {
+	return error instanceof GmailApiError || error instanceof ReauthRequiredError || error instanceof TypeError;
 }
 
 // --- Changes from Gmail -----------------------------------------------------------------------------

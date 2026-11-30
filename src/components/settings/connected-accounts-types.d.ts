@@ -9,6 +9,8 @@ export type ConnectedAccountSummary = {
 	lastError: string | null;
 	importTotal: number;
 	importDone: number;
+	/** Messages the import gave up on; they stay in Gmail. */
+	importSkipped: number;
 	lastSyncedAt: string | null;
 	createdAt: string;
 };

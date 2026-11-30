@@ -1,13 +1,14 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, count, eq, gte, isNull } from "drizzle-orm";
 import type { AppDatabase } from "@/db";
 import { getDb } from "@/db";
-import { connectedAccounts, mailboxes, messages, users } from "@/db/schema";
+import { connectedAccounts, connectedMessageRefs, mailboxes, messages, users } from "@/db/schema";
 import { deleteMessageWithObjects } from "@/lib/email/message-cleanup";
 import { ensureExternalDomain } from "@/lib/domains/external";
 import { newId } from "@/lib/ids";
 import { decryptSecret, encryptSecret } from "@/lib/security/encryption";
 import { createGmailClient, type GmailClient } from "./gmail-api";
 import { ConnectionsNotConfiguredError, isGmailConnectionConfigured, ReauthRequiredError, refreshGmailAccessToken, revokeGoogleToken, type GoogleTokens } from "./gmail-oauth";
+import { MAX_IMPORT_ATTEMPTS } from "./import-policy";
 import { isMissingTableError } from "@/lib/database-errors";
 
 export type ConnectedAccount = typeof connectedAccounts.$inferSelect;
@@ -41,12 +42,26 @@ export type ConnectedAccountView = {
 	lastError: string | null;
 	importTotal: number;
 	importDone: number;
+	/** Messages the import gave up on after MAX_IMPORT_ATTEMPTS; they stay in Gmail. */
+	importSkipped: number;
 	lastSyncedAt: string | null;
 	createdAt: string;
 };
 
 export async function listConnectedAccounts(db: AppDatabase, userId: string): Promise<ConnectedAccountView[]> {
 	const rows = await db.select().from(connectedAccounts).where(eq(connectedAccounts.userId, userId)).orderBy(asc(connectedAccounts.createdAt));
+	const skipped = rows.length === 0 ? [] : await db
+		.select({ accountId: connectedMessageRefs.accountId, total: count() })
+		.from(connectedMessageRefs)
+		.innerJoin(connectedAccounts, eq(connectedAccounts.id, connectedMessageRefs.accountId))
+		.where(and(
+			eq(connectedAccounts.userId, userId),
+			eq(connectedMessageRefs.state, "tombstone"),
+			isNull(connectedMessageRefs.messageId),
+			gte(connectedMessageRefs.attempts, MAX_IMPORT_ATTEMPTS),
+		))
+		.groupBy(connectedMessageRefs.accountId);
+	const skippedByAccount = new Map(skipped.map((row) => [row.accountId, row.total]));
 	return rows.map((row) => ({
 		id: row.id,
 		provider: row.provider,
@@ -56,6 +71,7 @@ export async function listConnectedAccounts(db: AppDatabase, userId: string): Pr
 		lastError: row.lastError,
 		importTotal: row.importTotal,
 		importDone: row.importDone,
+		importSkipped: skippedByAccount.get(row.id) ?? 0,
 		lastSyncedAt: row.lastSyncedAt?.toISOString() ?? null,
 		createdAt: row.createdAt.toISOString(),
 	}));
