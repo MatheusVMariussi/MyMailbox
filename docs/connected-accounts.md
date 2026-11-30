@@ -40,6 +40,11 @@ values below are set, the Connected accounts page explains that the feature is n
    - In the [Google Cloud console](https://console.cloud.google.com/), create a project.
    - Enable the **Gmail API** for it.
 2. **Consent screen.**
+   - Under **Google Auth Platform → Branding**, fill in the app name and support email, the
+     **application home page** (`<APP_URL>`) and the **privacy policy link** (`<APP_URL>/privacy`, a
+     public page every installation serves). Google refuses to publish without the last two. Leave the
+     logo empty: uploading one makes Google require verification, which for `gmail.modify` includes a
+     paid security assessment.
    - Under **Google Auth Platform**, choose the **External** audience.
    - Under **Data Access**, add the scopes `openid`, `email` and `https://www.googleapis.com/auth/gmail.modify`.
    - Publish the app to **In production**. An app left in **Testing** issues logins that expire after
