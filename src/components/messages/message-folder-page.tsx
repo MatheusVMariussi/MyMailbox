@@ -52,8 +52,9 @@ import {
 	emptyMessageFolder,
 } from "./utils";
 import {
-	getEmptyFolderConfirmText,
+	getEmptyFolderConfirm,
 	getEmptyFolderLabel,
+	offersEmptyFolder,
 	getPermanentDeleteFolderLabel,
 	getPermanentDeleteConfirmText,
 	PartialDeleteError,
@@ -772,7 +773,7 @@ export function MessageFolderPage({
 		: accessibleMailboxes.filter((mailbox) => !mailbox.permission || mailbox.permission === "full_access").map((mailbox) => mailbox.id);
 	async function emptyFolder() {
 		if (!permanentDeleteFolder || emptyTargets.length === 0) return;
-		if (!await confirmDestructive(getEmptyFolderConfirmText(permanentDeleteFolder, titleTotal, t, emptyTargets.length))) return;
+		if (!await confirmDestructive(getEmptyFolderConfirm(permanentDeleteFolder, t, emptyTargets.length))) return;
 		setEmptyingFolder(true);
 		try {
 			for (const mailboxId of emptyTargets) await emptyMessageFolder(mailboxId, permanentDeleteFolder);
@@ -978,7 +979,7 @@ export function MessageFolderPage({
 								</Button>
 							</Tooltip>
 						)}
-						{permanentDeleteFolder && (
+						{offersEmptyFolder(permanentDeleteFolder, selectedIds.length) && (
 							<Tooltip label={getEmptyFolderLabel(permanentDeleteFolder, t)}>
 								<Button
 									type="button"

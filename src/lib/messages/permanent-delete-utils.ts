@@ -21,17 +21,23 @@ export function getPermanentDeleteConfirmText(count: number, t: Translator = def
 }
 
 /**
- * The confirmation for emptying Trash or Spam. From the unified view (`mailboxCount` above one) it empties
- * that folder in every mailbox the user manages, and the text says so.
+ * The confirmation for emptying Trash or Spam: named "Empty …", saying it takes what is not on this page,
+ * and with no count, because the cached folder total (conversations, possibly stale) once announced 173
+ * where the server emptied 296. From the unified view (`mailboxCount` above one) it empties that folder in
+ * every mailbox the user manages, and the text says so.
  */
-export function getEmptyFolderConfirmText(folder: PermanentDeleteFolder, total?: number, t: Translator = defaultTranslator, mailboxCount = 1): string {
-	const vars = { count: total ?? 0, folder: getPermanentDeleteFolderLabel(folder, t), mailboxes: mailboxCount };
-	if (mailboxCount > 1) {
-		if (total === 1) return t("empty.confirm.everyMailbox.single", vars);
-		return total && total > 1 ? t("empty.confirm.everyMailbox.multiple", vars) : t("empty.confirm.everyMailbox.all", vars);
-	}
-	if (total === 1) return t("empty.confirm.single", vars);
-	return total && total > 1 ? t("empty.confirm.multiple", vars) : t("empty.confirm.all", vars);
+export function getEmptyFolderConfirm(folder: PermanentDeleteFolder, t: Translator = defaultTranslator, mailboxCount = 1): { title: string; message: string; confirmLabel: string } {
+	const vars = { folder: getPermanentDeleteFolderLabel(folder, t), mailboxes: mailboxCount };
+	return {
+		title: t("empty.confirm.title", vars),
+		message: mailboxCount > 1 ? t("empty.confirm.everyMailbox", vars) : t("empty.confirm.body", vars),
+		confirmLabel: getEmptyFolderLabel(folder, t),
+	};
+}
+
+/** "Empty …" sits next to the select-all box; while rows are selected it is hidden, so a delete means the selection. */
+export function offersEmptyFolder(folder: PermanentDeleteFolder | null, selectedCount: number): folder is PermanentDeleteFolder {
+	return folder !== null && selectedCount === 0;
 }
 
 /** Some of the requested messages were not in Trash or Spam any more, so the server kept them. */

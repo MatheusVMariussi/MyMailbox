@@ -12,7 +12,7 @@ await build({
 	stdin: {
 		contents: `
 			export { isAllowedBulkMessageAction, getStatusForBulkAction, getReadValueForBulkAction, isPermanentlyDeletableStatus, isPermanentDeleteFolder } from "./src/app/api/messages/bulk/utils.ts";
-			export { supportsPermanentDelete, getEmptyFolderLabel, getPermanentDeleteConfirmText, getEmptyFolderConfirmText } from "./src/lib/messages/permanent-delete-utils.ts";
+			export { supportsPermanentDelete, getEmptyFolderLabel, getPermanentDeleteConfirmText, getEmptyFolderConfirm, offersEmptyFolder } from "./src/lib/messages/permanent-delete-utils.ts";
 			export { TRASH_RETENTION_OPTIONS, getTrashRetentionCutoff, normalizeTrashRetentionDays, describeTrashRetention } from "./src/lib/email/trash-retention-utils.ts";
 			export { updateTrashRetentionSettingsSchema } from "./src/lib/validators.ts";
 		`,
@@ -58,16 +58,26 @@ test("the UI offers permanent delete only in Trash and Spam", () => {
 test("confirmation text says how much is lost and that it is irreversible", () => {
 	assert.equal(m.getPermanentDeleteConfirmText(1), "Permanently delete this message? This cannot be undone.");
 	assert.equal(m.getPermanentDeleteConfirmText(3), "Permanently delete these 3 messages? This cannot be undone.");
-	assert.equal(m.getEmptyFolderConfirmText("trash", 12), "Permanently delete all 12 messages in Trash? This cannot be undone.");
-	assert.equal(m.getEmptyFolderConfirmText("spam", 1), "Permanently delete the 1 message in Spam? This cannot be undone.");
-	assert.equal(m.getEmptyFolderConfirmText("trash"), "Permanently delete every message in Trash? This cannot be undone.");
 });
 
-test("emptying from the unified view says it empties every mailbox the user manages", () => {
-	assert.equal(m.getEmptyFolderConfirmText("trash", 12, undefined, 3), "Permanently delete all 12 messages in Trash? This empties Trash in every mailbox you manage (3) and cannot be undone.");
-	assert.equal(m.getEmptyFolderConfirmText("spam", 1, undefined, 2), "Permanently delete the 1 message in Spam? This empties Spam in every mailbox you manage (2) and cannot be undone.");
-	assert.equal(m.getEmptyFolderConfirmText("spam", undefined, undefined, 2), "Permanently delete every message in Spam? This empties Spam in every mailbox you manage (2) and cannot be undone.");
-	assert.equal(m.getEmptyFolderConfirmText("trash", 4, undefined, 1), "Permanently delete all 4 messages in Trash? This cannot be undone.");
+// The confirmation once read "Permanently delete the 173 messages in Trash?" from a cached count of
+// conversations, emptied 296 messages, and was taken for a delete of the 25 selected rows.
+test("emptying a folder is named as such and says it takes more than this page", () => {
+	assert.deepEqual(m.getEmptyFolderConfirm("trash"), {
+		title: "Empty Trash?",
+		message: "Everything in Trash is permanently deleted, including what is not on this page. This cannot be undone.",
+		confirmLabel: "Empty Trash",
+	});
+	const unified = m.getEmptyFolderConfirm("spam", undefined, 2);
+	assert.equal(unified.message, "Everything in Spam in every mailbox you manage (2) is permanently deleted, including what is not on this page. This cannot be undone.");
+	assert.equal(unified.confirmLabel, "Empty Spam");
+	assert.doesNotMatch(JSON.stringify(unified), /\d{2,}/, "no message count, which a cached total can get wrong");
+});
+
+test("the Empty button is not offered while rows are selected", () => {
+	assert.equal(m.offersEmptyFolder("trash", 0), true);
+	assert.equal(m.offersEmptyFolder("trash", 25), false, "with a selection, deleting acts on the selection only");
+	assert.equal(m.offersEmptyFolder(null, 0), false);
 });
 
 test("retention cutoff is the given number of days before now", () => {
