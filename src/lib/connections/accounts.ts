@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gte, isNull } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, isNull } from "drizzle-orm";
 import type { AppDatabase } from "@/db";
 import { getDb } from "@/db";
 import { connectedAccounts, connectedMessageRefs, mailboxes, messages, users } from "@/db/schema";
@@ -49,6 +49,25 @@ export type ConnectedAccountView = {
 	createdAt: string;
 };
 
+/**
+ * Import progress counted from the refs (index-only on `connected_message_refs_state_idx`): the stored
+ * import_done only moves at the end of a run, so a first run of 25 messages would read "0 of N" throughout.
+ */
+async function liveImportProgress(db: AppDatabase, accountIds: string[]): Promise<Map<string, { total: number; done: number }>> {
+	const progress = new Map<string, { total: number; done: number }>();
+	if (accountIds.length === 0) return progress;
+	const rows = await db
+		.select({ accountId: connectedMessageRefs.accountId, state: connectedMessageRefs.state, refs: count() })
+		.from(connectedMessageRefs)
+		.where(inArray(connectedMessageRefs.accountId, accountIds))
+		.groupBy(connectedMessageRefs.accountId, connectedMessageRefs.state);
+	for (const row of rows) {
+		const current = progress.get(row.accountId) ?? { total: 0, done: 0 };
+		progress.set(row.accountId, { total: current.total + row.refs, done: current.done + (row.state === "pending" ? 0 : row.refs) });
+	}
+	return progress;
+}
+
 export async function listConnectedAccounts(db: AppDatabase, userId: string): Promise<ConnectedAccountView[]> {
 	const rows = await db.select().from(connectedAccounts).where(eq(connectedAccounts.userId, userId)).orderBy(asc(connectedAccounts.createdAt));
 	const skipped = rows.length === 0 ? [] : await db
@@ -63,6 +82,7 @@ export async function listConnectedAccounts(db: AppDatabase, userId: string): Pr
 		))
 		.groupBy(connectedMessageRefs.accountId);
 	const skippedByAccount = new Map(skipped.map((row) => [row.accountId, row.total]));
+	const progress = await liveImportProgress(db, rows.filter((row) => row.status === "importing").map((row) => row.id));
 	return rows.map((row) => ({
 		id: row.id,
 		provider: row.provider,
@@ -70,8 +90,8 @@ export async function listConnectedAccounts(db: AppDatabase, userId: string): Pr
 		mailboxId: row.mailboxId,
 		status: row.status,
 		lastError: row.lastError,
-		importTotal: row.importTotal,
-		importDone: row.importDone,
+		importTotal: progress.get(row.id)?.total ?? row.importTotal,
+		importDone: progress.get(row.id)?.done ?? row.importDone,
 		importSkipped: skippedByAccount.get(row.id) ?? 0,
 		lastSyncedAt: row.lastSyncedAt?.toISOString() ?? null,
 		createdAt: row.createdAt.toISOString(),

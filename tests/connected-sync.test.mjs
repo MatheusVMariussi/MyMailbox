@@ -348,6 +348,23 @@ test("a message that brings the run down is counted, retried after the rest, the
 	assert.equal(view.importSkipped, 1, "the settings page can say how many messages were left out");
 });
 
+test("the settings page shows import progress while a run is still going", async (t) => {
+	const ctx = await setup(t);
+	for (let index = 0; index < 3; index++) ctx.gmail.add(`early${index}`, ["INBOX"]);
+	ctx.gmail.add("late", ["INBOX"]);
+	// The run stops on its fourth message, before it writes the account's counters: what a viewer sees
+	// mid-run, since those counters are only written at the end of a run.
+	ctx.gmail.crashing.add("late");
+	await assert.rejects(ctx.sync());
+	assert.equal(ctx.account().import_done, 0, "the stored counter has not moved yet");
+	const [view] = await app.listConnectedAccounts(app.getDb(ctx.env), "owner");
+	assert.deepEqual([view.status, view.importDone, view.importTotal], ["importing", 3, 4]);
+	ctx.gmail.crashing.delete("late");
+	await ctx.syncUntilSettled();
+	const [after] = await app.listConnectedAccounts(app.getDb(ctx.env), "owner");
+	assert.deepEqual([after.status, after.importDone, after.importTotal], ["active", 4, 4]);
+});
+
 test("a retried message past the size limit is skipped without downloading it again", async (t) => {
 	const ctx = await setup(t);
 	ctx.gmail.add("huge", ["INBOX"]);
