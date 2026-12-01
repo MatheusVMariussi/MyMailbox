@@ -31,10 +31,23 @@ const SHELL_PATH = /^\/(?:inbox|starred|snoozed|sent|drafts|scheduled|archived|s
 
 self.addEventListener("install", (event) => {
 	console.log("[sw] installed, activating immediately");
-	// A failed precache must not block install: the page is only needed once the network is gone.
-	event.waitUntil(caches.open(OFFLINE_CACHE).then((cache) => cache.addAll([OFFLINE_URL])).catch(() => {}));
+	event.waitUntil(Promise.all([
+		// A failed precache must not block install: the page is only needed once the network is gone.
+		caches.open(OFFLINE_CACHE).then((cache) => cache.addAll([OFFLINE_URL])).catch(() => {}),
+		CACHES_APP ? releaseOlderWorker() : undefined,
+	]));
 	self.skipWaiting();
 });
+
+// WebKit activates a new worker only once the active one has no events left, and an older worker of this
+// app never runs out of them: its refresh waits on a `preloadResponse` WebKit never settles (see
+// networkPage). So this worker could wait forever, and its activate step cannot help. What it can do from
+// install: turn navigation preload off, which ends the older worker's waits from the next start on, and
+// store the current shells, which the older worker serves (the caches are the origin's, not the worker's).
+async function releaseOlderWorker() {
+	await self.registration.navigationPreload?.disable().catch(() => {});
+	await refreshStoredShells().catch(() => {});
+}
 
 // Cloudflare Workers assets answer /offline.html with a redirect, and browsers refuse a redirected response
 // for a navigation, so the stored copy is rebuilt as a plain 200 before it is served.
@@ -52,7 +65,7 @@ function isStoredShell(response) {
 		&& (response.headers.get("content-type") || "").includes("text/html");
 }
 
-// Navigation preload stays off (see activate): once a page is answered from the stored shell, WebKit never
+// Navigation preload stays off (install and activate): once a page is answered from the stored shell, WebKit never
 // settles `preloadResponse`, so a refresh waiting on it never ran and the installed iOS app kept the first
 // build it stored, whatever was deployed after.
 function networkPage(event) {
@@ -96,7 +109,8 @@ async function fetchBuildFiles(statics, files) {
 
 async function announceNewVersion(files) {
 	newestBuild = files;
-	const windows = await self.clients.matchAll({ type: "window" });
+	// Uncontrolled too: from install, the open windows still belong to the older worker.
+	const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
 	for (const client of windows) client.postMessage({ type: NEW_VERSION_MESSAGE, files });
 }
 
@@ -188,14 +202,13 @@ self.addEventListener("activate", (event) => {
 					if (!(await cache.match(OFFLINE_URL))) await cache.add(OFFLINE_URL);
 				})
 				.catch(() => {});
-			if (CACHES_APP) refreshStoredShells().catch(() => {});
 		})(),
 	);
 });
 
-// A new worker usually arrives with a deploy, so every stored shell (and the start page's, so the very
-// next start opens from the device) is fetched again now instead of one start later. One at a time:
-// the shells name the same build files, so after the first one they are already on the device.
+// A new worker usually arrives with a deploy, so install fetches every stored shell (and the start page's,
+// so the very next start opens from the device) again instead of one start later. One at a time: the
+// shells name the same build files, so after the first one they are already on the device.
 async function refreshStoredShells() {
 	const shells = await caches.open(SHELL_CACHE);
 	const urls = new Set([shellKey(new URL("/inbox", self.location.origin)).url, ...(await shells.keys()).map((request) => request.url)]);

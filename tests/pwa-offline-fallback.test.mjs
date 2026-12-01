@@ -456,33 +456,40 @@ test("storing the same build again, or a first shell, tells nobody", async () =>
 	assert.deepEqual(asked, [], "nothing newer to report");
 });
 
-/** Lets a background chain that nobody awaits (activate's shell refresh) run to its end. */
-async function drain(rounds = 50) {
-	for (let i = 0; i < rounds; i += 1) await new Promise((resolve) => setImmediate(resolve));
-}
 
-test("activate fetches every stored shell and the start page again, and tells the open windows", async () => {
+// WebKit never activates a worker while the older one has events left, and the older one's refresh never
+// ends; install is the only step sure to run, so it frees the older worker and stores the current shells.
+test("install turns navigation preload off, stores every shell and the start page again, and tells the windows", async () => {
 	const received = [];
 	const window = { postMessage: (message) => received.push(message) };
 	const stored = new Map([["https://mail.example.com/sent", html(shellOf("/_next/static/chunks/index-old.js"))]]);
-	const { listeners } = buildWorker({ page: shellOf("/_next/static/chunks/index-new.js"), stored, windows: [window] });
+	const worker = loadWorker({
+		preload: true,
+		stored,
+		windows: [window],
+		networkFetch: async (request) => {
+			const url = typeof request === "string" ? request : request.url;
+			if (url.startsWith("/_next/static/")) return basic(new Response("js", { status: 200 }));
+			return basic(html(shellOf("/_next/static/chunks/index-new.js")));
+		},
+	});
+	const { listeners, calls } = worker;
 	const event = {};
 	const pending = extendable(event);
-	listeners.get("activate")(event);
+	listeners.get("install")(event);
 	await pending();
-	await drain();
+	assert.equal(calls.preload, 1);
 	assert.match(await stored.get("https://mail.example.com/sent").text(), /index-new/);
 	assert.match(await stored.get("https://mail.example.com/inbox").text(), /index-new/, "the start page is stored too");
 	assert.deepEqual(JSON.parse(JSON.stringify(received)), [{ type: "mymailbox:new-version", files: ["/_next/static/chunks/index-new.js"] }]);
 });
 
-test("activate keeps the stored shells when the network is down", async () => {
+test("install succeeds offline and keeps the stored shells", async () => {
 	const stored = new Map([["https://mail.example.com/inbox", html("<html>old shell</html>")]]);
 	const { listeners } = loadWorker({ stored, networkFetch: async () => { throw new TypeError("Failed to fetch"); } });
 	const event = {};
 	const pending = extendable(event);
-	listeners.get("activate")(event);
+	listeners.get("install")(event);
 	await assert.doesNotReject(pending());
-	await drain();
 	assert.equal(await stored.get("https://mail.example.com/inbox").text(), "<html>old shell</html>");
 });
