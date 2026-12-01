@@ -7,6 +7,7 @@ import { addMessageLabels, createLabel, deleteLabel, LabelError, loadMessageLabe
 import { DecryptionError, EncryptionKeyError } from "@/lib/security/encryption";
 import { createAccountGmailClient, markAccountProblem, type ConnectedAccount } from "./accounts";
 import { GmailApiError, GmailHistoryExpiredError, type GmailClient, type GmailLabel } from "./gmail-api";
+import { gmailLabelColorFor, reconcileLabelColor, type GmailLabelColor } from "./gmail-label-colors";
 import { isImportable, labelSnapshot, localLabelColor, localStateFromLabels, parseLabelSnapshot, sameLabels, type MailDirection } from "./gmail-labels-utils";
 import { ConnectionsNotConfiguredError, ReauthRequiredError } from "./gmail-oauth";
 import { importConnectedMessage } from "./import";
@@ -135,6 +136,7 @@ async function syncLabels(context: SyncContext): Promise<void> {
 		mappedLocal.add(localLabel.id);
 		remoteById.delete(remoteLabel.id);
 		labelMap.set(remoteLabel.id, localLabel.id);
+		await syncLabelColor(context, localLabel, remoteLabel);
 		if (remoteLabel.name !== map.remoteName) {
 			await renameLocalLabel(db, localLabel, remoteLabel.name);
 			await db.update(connectedLabelMap).set({ remoteName: remoteLabel.name }).where(eq(connectedLabelMap.id, map.id));
@@ -163,7 +165,7 @@ async function syncLabels(context: SyncContext): Promise<void> {
 	// Local labels without a twin (created here since the last run): create them in Gmail.
 	for (const localLabel of local) {
 		if (mappedLocal.has(localLabel.id)) continue;
-		const created = await createRemoteLabel(client, localLabel.name, remote);
+		const created = await createRemoteLabel(client, localLabel.name, remote, gmailLabelColorFor(localLabel.color));
 		if (!created) continue;
 		await db.insert(connectedLabelMap).values({ accountId: account.id, remoteLabelId: created.id, labelId: localLabel.id, remoteName: created.name }).onConflictDoNothing();
 		labelMap.set(created.id, localLabel.id);
@@ -175,13 +177,40 @@ async function syncLabels(context: SyncContext): Promise<void> {
  * name, or one already mirrored under another case): the label then stays local-only rather than
  * stopping the sync.
  */
-async function createRemoteLabel(client: GmailClient, name: string, remote: GmailLabel[]): Promise<GmailLabel | null> {
+async function createRemoteLabel(client: GmailClient, name: string, remote: GmailLabel[], color: GmailLabelColor): Promise<GmailLabel | null> {
 	try {
-		return await client.createLabel(name);
+		return await client.createLabel(name, color);
 	} catch (error) {
 		if (!(error instanceof GmailApiError) || error.retryable) throw error;
-		console.warn(`Label "${name}" could not be created in Gmail`, error.message);
-		return remote.find((label) => label.name.toLowerCase() === name.toLowerCase()) ?? null;
+		// A refused colour must not keep the label out of Gmail: try once more without it.
+		try {
+			return await client.createLabel(name);
+		} catch (retryError) {
+			if (!(retryError instanceof GmailApiError) || retryError.retryable) throw retryError;
+			console.warn(`Label "${name}" could not be created in Gmail`, retryError.message);
+			return remote.find((label) => label.name.toLowerCase() === name.toLowerCase()) ?? null;
+		}
+	}
+}
+
+/** Brings a mirrored label's colour into step, in the direction `reconcileLabelColor` decides. */
+async function syncLabelColor(context: SyncContext, localLabel: typeof labels.$inferSelect, remoteLabel: GmailLabel): Promise<void> {
+	const action = reconcileLabelColor(localLabel.color, remoteLabel.color);
+	if (action.kind === "adopt") {
+		try {
+			await updateLabel(context.db, { id: localLabel.id, userId: localLabel.userId, mailboxId: localLabel.mailboxId, name: localLabel.name, color: localLabel.color, createdAt: localLabel.createdAt }, { color: action.color });
+		} catch (error) {
+			if (!(error instanceof LabelError)) throw error;
+		}
+		return;
+	}
+	if (action.kind !== "push") return;
+	try {
+		await context.client.setLabelColor(remoteLabel.id, action.color);
+	} catch (error) {
+		// Gmail keeps its colour; the label itself stays in sync, and the next run tries again.
+		if (!(error instanceof GmailApiError) || error.retryable) throw error;
+		console.warn(`Label "${localLabel.name}" colour could not be set in Gmail`, error.message);
 	}
 }
 

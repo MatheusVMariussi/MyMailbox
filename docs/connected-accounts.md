@@ -15,6 +15,11 @@ Connections are made by each user under **Settings → Connected accounts**, aft
   but Google does not let it delete anything permanently. "Delete forever" here removes the copy in
   MyMailbox and leaves the message in Gmail's Trash, which Gmail empties after 30 days.
 - **First import.** Everything except Trash, Spam and Drafts.
+- **Label colours.** Gmail only offers its own palette. A colour picked here goes to Gmail as the
+  closest Gmail colour, and the colour here stays as picked. A label that got its colour from Gmail
+  follows Gmail when it is changed there. A Gmail label without a colour shows the default colour here
+  and stays uncoloured in Gmail. Once a colour has been picked here, a change made in Gmail is put back
+  on the next sync.
 - **Messages that cannot be imported.** A message gets three tries, and a run that goes down while
   importing it (a message too large for the Worker's memory, for example) counts as one. Once it has
   failed, the rest of the mailbox goes first, and a retried message over 25 MB is not downloaded again.

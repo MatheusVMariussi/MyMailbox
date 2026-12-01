@@ -46,6 +46,7 @@ function fakeGmail({ pageSize = 10 } = {}) {
 	// escapes the per-message handling, so only an attempt counted beforehand records it.
 	const crashing = new Set();
 	const rateLimited = new Set();
+	const state = { refuseColors: false };
 	const sizes = new Map();
 	const downloads = new Map();
 	const meta = (m) => ({ id: m.id, threadId: m.threadId, labelIds: [...m.labelIds], historyId: String(historyId), internalDate: m.internalDate, sizeEstimate: sizes.get(m.id) ?? m.raw.length });
@@ -74,7 +75,19 @@ function fakeGmail({ pageSize = 10 } = {}) {
 			return { history: history.filter((record) => Number(record.id) > Number(start)), historyId: String(historyId) };
 		},
 		async listLabels() { return [...labels.values()]; },
-		async createLabel(name) { calls.push(["createLabel", name]); const label = { id: `Label_${labels.size + 1}`, name, type: "user" }; labels.set(label.id, label); return label; },
+		async createLabel(name, color) {
+			if (color && state.refuseColors) throw new app.GmailApiError(400, "invalidArgument", "Label color is not allowed");
+			calls.push(["createLabel", name, color]);
+			const label = { id: `Label_${labels.size + 1}`, name, type: "user", ...(color ? { color } : {}) };
+			labels.set(label.id, label);
+			return label;
+		},
+		async setLabelColor(id, color) {
+			if (state.refuseColors) throw new app.GmailApiError(400, "invalidArgument", "Label color is not allowed");
+			calls.push(["labelColor", id, color]);
+			labels.get(id).color = color;
+			return labels.get(id);
+		},
 		async renameLabel(id, name) { calls.push(["renameLabel", id, name]); labels.get(id).name = name; return labels.get(id); },
 		async deleteLabel(id) { calls.push(["deleteLabel", id]); labels.delete(id); },
 		async modifyMessage(id, add, remove) {
@@ -98,6 +111,7 @@ function fakeGmail({ pageSize = 10 } = {}) {
 		rateLimited,
 		sizes,
 		downloads,
+		state,
 		add(id, labelIds, subject = id, internalDate = "1795800000000") {
 			const m = { id, threadId: `t-${id}`, labelIds, raw: rawMessage({ subject, messageId: `${id}@mail.gmail.com` }), internalDate };
 			messages.set(id, m);
@@ -274,6 +288,44 @@ test("labels follow renames and creations on both sides", async (t) => {
 	assert.ok(ctx.gmail.calls.some(([op, id, name]) => op === "renameLabel" && id === "Label_1" && name === "Job"));
 	assert.ok(ctx.gmail.calls.some(([op, name]) => op === "createLabel" && name === "Receipts"));
 	assert.ok(ctx.sqlite.prepare("SELECT 1 FROM labels WHERE name = 'Travel' AND mailbox_id = ?").get(ctx.connection.mailboxId));
+});
+
+test("label colours: a colour chosen here goes to Gmail, and a Gmail colour follows Gmail", async (t) => {
+	const ctx = await setup(t);
+	ctx.gmail.labels.get("Label_1").color = { backgroundColor: "#16a766", textColor: "#ffffff" };
+	ctx.gmail.labels.set("Label_2", { id: "Label_2", name: "Plain", type: "user" });
+	ctx.gmail.add("a", ["INBOX"]);
+	await ctx.syncUntilSettled();
+	const color = (name) => ctx.sqlite.prepare("SELECT color FROM labels WHERE name = ? AND mailbox_id = ?").get(name, ctx.connection.mailboxId).color;
+	assert.equal(color("Work"), "#16a766");
+	assert.equal(color("Plain"), "#2563eb", "an uncoloured Gmail label shows the default colour");
+	assert.equal(ctx.gmail.calls.filter(([op]) => op === "labelColor").length, 0, "nothing is repainted in Gmail");
+
+	ctx.sqlite.prepare("UPDATE labels SET color = '#dc2626' WHERE name = 'Plain'").run();
+	ctx.sqlite.prepare("INSERT INTO labels (id, user_id, mailbox_id, name, color, created_at) VALUES ('lbl-new', 'owner', ?, 'Receipts', '#7c3aed', 1)").run(ctx.connection.mailboxId);
+	ctx.gmail.labels.get("Label_1").color = { backgroundColor: "#fb4c2f", textColor: "#ffffff" };
+	await ctx.syncUntilSettled();
+	assert.deepEqual(ctx.gmail.labels.get("Label_2").color, { backgroundColor: "#cc3a21", textColor: "#ffffff" }, "red chosen here is Gmail's red");
+	const receipts = [...ctx.gmail.labels.values()].find((label) => label.name === "Receipts");
+	assert.deepEqual(receipts.color, { backgroundColor: "#8e63ce", textColor: "#ffffff" }, "a label created here is created with its colour");
+	assert.equal(color("Work"), "#fb4c2f", "a colour changed in Gmail comes here");
+	assert.equal(color("Plain"), "#dc2626", "the colour chosen here stays as chosen");
+
+	const calls = ctx.gmail.calls.length;
+	await ctx.syncUntilSettled();
+	assert.equal(ctx.gmail.calls.length, calls, "once in step, another run writes nothing");
+});
+
+test("Gmail refusing a label colour keeps the labels syncing", async (t) => {
+	const ctx = await setup(t);
+	ctx.gmail.add("a", ["INBOX", "Label_1"]);
+	await ctx.syncUntilSettled();
+	ctx.gmail.state.refuseColors = true;
+	ctx.sqlite.prepare("UPDATE labels SET color = '#dc2626' WHERE name = 'Work'").run();
+	ctx.sqlite.prepare("INSERT INTO labels (id, user_id, mailbox_id, name, color, created_at) VALUES ('lbl-new', 'owner', ?, 'Receipts', '#7c3aed', 1)").run(ctx.connection.mailboxId);
+	await ctx.syncUntilSettled();
+	assert.ok([...ctx.gmail.labels.values()].some((label) => label.name === "Receipts" && !label.color), "created without a colour instead of not at all");
+	assert.equal(ctx.account().status, "active");
 });
 
 test("a history Gmail no longer has falls back to a full reconcile", async (t) => {

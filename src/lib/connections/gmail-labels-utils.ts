@@ -3,6 +3,8 @@
  * a message is in the inbox because it carries INBOX, archived because it carries none of INBOX, TRASH
  * and SPAM. Locally those are `messages.status` values; read and starred are UNREAD and STARRED.
  */
+import { DEFAULT_LABEL_COLOR } from "@/lib/labels/colors";
+
 export const GMAIL_LABEL = {
 	INBOX: "INBOX",
 	UNREAD: "UNREAD",
@@ -110,8 +112,6 @@ export function remoteLabelChange(current: readonly string[], desired: readonly 
 export function isEmptyChange(change: RemoteLabelChange): boolean {
 	return !change.trash && !change.untrash && change.add.length === 0 && change.remove.length === 0;
 }
-
-const DEFAULT_LABEL_COLOR = "#2563eb";
 
 /** A Gmail label's background colour when it has one, else the app's default label colour. */
 export function localLabelColor(color: { backgroundColor?: string } | undefined): string {

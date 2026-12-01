@@ -2,6 +2,8 @@
  * A thin Gmail REST client (users/me). It knows nothing about the database: the caller hands it a way to
  * get an access token (refreshed on a 401) and decides what to do with the answers.
  */
+import type { GmailLabelColor } from "./gmail-label-colors";
+
 const API_BASE = "https://gmail.googleapis.com/gmail/v1/users/me";
 /** Media upload endpoints take whole messages up to 35 MB; the JSON `raw` field is meant for small ones. */
 const UPLOAD_BASE = "https://gmail.googleapis.com/upload/gmail/v1/users/me";
@@ -51,8 +53,10 @@ export type GmailClient = {
 	getMessageHeader(id: string, header: string): Promise<string | null>;
 	listHistory(startHistoryId: string, pageToken?: string): Promise<GmailHistoryPage>;
 	listLabels(): Promise<GmailLabel[]>;
-	createLabel(name: string): Promise<GmailLabel>;
+	/** `color` must come from Gmail's palette (gmail-label-colors.ts), or Gmail refuses the label. */
+	createLabel(name: string, color?: GmailLabelColor): Promise<GmailLabel>;
 	renameLabel(id: string, name: string): Promise<GmailLabel>;
+	setLabelColor(id: string, color: GmailLabelColor): Promise<GmailLabel>;
 	deleteLabel(id: string): Promise<void>;
 	modifyMessage(id: string, addLabelIds: string[], removeLabelIds: string[]): Promise<GmailMessageMeta | null>;
 	trashMessage(id: string): Promise<GmailMessageMeta | null>;
@@ -171,11 +175,14 @@ export function createGmailClient(getAccessToken: AccessTokenSource, fetchImpl: 
 			const result = await required<{ labels?: GmailLabel[] }>("/labels");
 			return result.labels ?? [];
 		},
-		createLabel(name) {
-			return required<GmailLabel>("/labels", { method: "POST", body: { name, labelListVisibility: "labelShow", messageListVisibility: "show" } });
+		createLabel(name, color) {
+			return required<GmailLabel>("/labels", { method: "POST", body: { name, labelListVisibility: "labelShow", messageListVisibility: "show", ...(color ? { color } : {}) } });
 		},
 		renameLabel(id, name) {
 			return required<GmailLabel>(`/labels/${encodeURIComponent(id)}`, { method: "PATCH", body: { name } });
+		},
+		setLabelColor(id, color) {
+			return required<GmailLabel>(`/labels/${encodeURIComponent(id)}`, { method: "PATCH", body: { color } });
 		},
 		async deleteLabel(id) {
 			await request(`/labels/${encodeURIComponent(id)}`, { method: "DELETE", allowNotFound: true });
