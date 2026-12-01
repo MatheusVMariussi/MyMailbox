@@ -100,3 +100,9 @@ export function reconcileLabelColor(localColor: string, remote: { backgroundColo
 	const wanted = gmailLabelColorFor(local);
 	return remoteBackground === wanted.backgroundColor ? { kind: "none" } : { kind: "push", color: wanted };
 }
+
+/** A Gmail label's background colour when it has one, else the app's default label colour. */
+export function localLabelColor(color: { backgroundColor?: string } | undefined): string {
+	const value = color?.backgroundColor?.trim();
+	return value && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : DEFAULT_LABEL_COLOR;
+}

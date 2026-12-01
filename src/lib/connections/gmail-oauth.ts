@@ -11,6 +11,10 @@ import {
 	pkceChallenge,
 	randomUrlToken,
 } from "./gmail-oauth-utils";
+import { ConnectionsNotConfiguredError, ReauthRequiredError } from "./provider-errors";
+
+// Shared with every provider; their default messages are Google's.
+export { ConnectionsNotConfiguredError, ReauthRequiredError };
 
 const STATE_TTL_MS = 10 * 60_000;
 const TOKEN_TIMEOUT_MS = 15_000;
@@ -20,22 +24,6 @@ export type GoogleOAuthConfig = {
 	clientSecret: string;
 	redirectUri: string;
 };
-
-/** The installation has no Google OAuth client or token key yet: a setup step, not a failure. */
-export class ConnectionsNotConfiguredError extends Error {
-	constructor() {
-		super("Connecting Gmail is not set up on this installation");
-		this.name = "ConnectionsNotConfiguredError";
-	}
-}
-
-/** Google refused the refresh token (revoked, expired, password changed): the user must connect again. */
-export class ReauthRequiredError extends Error {
-	constructor(message = "Google no longer accepts this connection") {
-		super(message);
-		this.name = "ReauthRequiredError";
-	}
-}
 
 export function isGmailConnectionConfigured(env: CloudflareEnv): boolean {
 	if (!env.GOOGLE_CLIENT_ID?.trim() || !env.GOOGLE_CLIENT_SECRET?.trim()) return false;

@@ -3,19 +3,19 @@ import type { AppDatabase } from "@/db";
 import { connectedAccounts, connectedMessageRefs, jmapChangeFloor, jmapChanges, messages } from "@/db/schema";
 import { loadMessageLabelIds } from "@/lib/labels/service";
 import type { ConnectedAccount } from "./accounts";
-import type { GmailClient } from "./gmail-api";
-import { desiredRemoteLabels, isEmptyChange, labelSnapshot, parseLabelSnapshot, remoteLabelChange, type LocalMailStatus } from "./gmail-labels-utils";
+import { desiredRemoteLabels, labelSnapshot, parseLabelSnapshot, sameLabels, type LocalMailStatus } from "./remote-state-utils";
+import type { ConnectedProvider } from "./provider-types";
 
 /** Change-log rows read per run; each run also bulk-loads their messages and labels. */
 const ROW_BATCH = 500;
-/** Local permanent deletes pushed per run (one Gmail call each). */
+/** Local permanent deletes pushed per run (one provider call each). */
 const DELETE_BATCH = 100;
 const ID_CHUNK = 90;
 const LOCAL_STATUSES: readonly string[] = ["received", "archived", "trash", "spam", "sent"];
 
 export type WritebackContext = {
 	db: AppDatabase;
-	client: GmailClient;
+	provider: ConnectedProvider;
 	account: ConnectedAccount;
 	now: Date;
 	labelMap: Map<string, string>;
@@ -43,10 +43,10 @@ async function inChunks<T>(ids: string[], load: (chunk: string[]) => Promise<T[]
 /**
  * Local changes out: state-based, not event-based. Mail changes here through many paths (list actions,
  * the reader, swipes, undo, JMAP, bulk, retention), and every one of them lands in the JMAP change log.
- * The messages of this mailbox changed since the cursor are compared with the Gmail state last seen or
- * written (`remoteLabels`), and only the difference is sent. Changes that came from Gmail already updated
- * that snapshot, so they produce no difference: nothing echoes back. A local permanent delete trashes the
- * message in Gmail (the app cannot delete there) and leaves a tombstone.
+ * The messages of this mailbox changed since the cursor are compared with the provider state last seen or
+ * written (`remoteLabels`), and only the difference is sent. Changes that came from the provider already
+ * updated that snapshot, so they produce no difference: nothing echoes back. A local permanent delete
+ * trashes the message at the provider (the app cannot delete there) and leaves a tombstone.
  *
  * Work is bounded per run (ROW_BATCH change rows, DELETE_BATCH deletes); returns true when more is left,
  * so the caller asks for another run.
@@ -55,7 +55,7 @@ export async function runConnectedWriteback(context: WritebackContext): Promise<
 	const { db, account } = context;
 	const deletesLeft = await pushLocalDeletes(context);
 
-	// Rows older than the change log keeps (30 days) were settled by Gmail's history long ago.
+	// Rows older than the change log keeps (30 days) were settled by the provider's changes long ago.
 	const cursor = Math.max(account.writebackCursor, await changeFloor(db));
 	const rows = await db
 		.select({ seq: jmapChanges.seq, objectId: jmapChanges.objectId })
@@ -91,22 +91,22 @@ async function saveCursor(db: AppDatabase, account: ConnectedAccount, cursor: nu
 	account.writebackCursor = cursor;
 }
 
-/** A message deleted for good here (its ref lost the message, SET NULL) goes to Gmail's Trash. */
+/** A message deleted for good here (its ref lost the message, SET NULL) goes to the provider's Trash. */
 async function pushLocalDeletes(context: WritebackContext): Promise<boolean> {
-	const { db, client, account, now } = context;
+	const { db, provider, account, now } = context;
 	const orphaned = await db
 		.select()
 		.from(connectedMessageRefs)
 		.where(and(eq(connectedMessageRefs.accountId, account.id), eq(connectedMessageRefs.state, "imported"), isNull(connectedMessageRefs.messageId)))
 		.limit(DELETE_BATCH + 1);
 	for (const ref of orphaned.slice(0, DELETE_BATCH)) {
-		const trashed = await client.trashMessage(ref.remoteId);
+		const trashed = await provider.trashMessage(ref.remoteId);
 		if (!trashed) {
-			// Already gone in Gmail too.
+			// Already gone at the provider too.
 			await db.delete(connectedMessageRefs).where(eq(connectedMessageRefs.id, ref.id));
 			continue;
 		}
-		await db.update(connectedMessageRefs).set({ state: "tombstone", remoteLabels: labelSnapshot(trashed.labelIds), updatedAt: now }).where(eq(connectedMessageRefs.id, ref.id));
+		await db.update(connectedMessageRefs).set({ state: "tombstone", remoteLabels: labelSnapshot(trashed), updatedAt: now }).where(eq(connectedMessageRefs.id, ref.id));
 	}
 	return orphaned.length > DELETE_BATCH;
 }
@@ -118,13 +118,13 @@ async function loadLocalState(db: AppDatabase, messageId: string): Promise<Local
 }
 
 /**
- * Sends Gmail the difference between this message's local state and its last known Gmail state. The
- * snapshot becomes what this side set, not what Gmail reports back: Gmail's answer may already carry a
- * change made there meanwhile, which must still differ from the snapshot so the incremental read applies
- * it here. Returns Gmail's reported labels (both changes merged), or null when nothing was sent.
+ * Sends the provider the difference between this message's local state and its last known provider state.
+ * The snapshot becomes what this side set, not what the provider reports back: its answer may already carry
+ * a change made there meanwhile, which must still differ from the snapshot so the incremental read applies
+ * it here. Returns the provider's reported labels (both changes merged), or null when nothing was sent.
  */
 export async function pushMessageState(context: WritebackContext, ref: RefRow, preloaded?: LocalState): Promise<string[] | null> {
-	const { db, client, labelMap, now } = context;
+	const { db, provider, labelMap, now } = context;
 	if (!ref.messageId) return null;
 	const local = preloaded ?? await loadLocalState(db, ref.messageId);
 	if (!local || !LOCAL_STATUSES.includes(local.status)) return null;
@@ -137,24 +137,11 @@ export async function pushMessageState(context: WritebackContext, ref: RefRow, p
 		remoteUserLabels: local.labelIds.map((labelId) => remoteByLocal.get(labelId)).filter((label): label is string => !!label),
 		mappedRemoteLabels: new Set(labelMap.keys()),
 	});
-	const change = remoteLabelChange(current, desired);
-	if (isEmptyChange(change)) return null;
+	if (sameLabels(current, desired)) return null;
 
-	let labelsNow: string[] = current;
-	let rest = change;
-	if (change.trash || change.untrash) {
-		const moved = change.trash ? await client.trashMessage(ref.remoteId) : await client.untrashMessage(ref.remoteId);
-		// Gone in Gmail: the history reports the deletion on the next run.
-		if (!moved) return null;
-		// Trash and untrash move other labels too (INBOX); only what is still missing goes through modify.
-		labelsNow = moved.labelIds;
-		rest = remoteLabelChange(labelsNow, desired);
-	}
-	if (rest.add.length || rest.remove.length) {
-		const modified = await client.modifyMessage(ref.remoteId, rest.add, rest.remove);
-		if (!modified) return null;
-		labelsNow = modified.labelIds;
-	}
+	const labelsNow = await provider.applyMessageState(ref.remoteId, current, desired);
+	// Gone at the provider: its changes report the deletion on the next run.
+	if (!labelsNow) return null;
 	await db.update(connectedMessageRefs).set({ remoteLabels: labelSnapshot(desired), updatedAt: now }).where(eq(connectedMessageRefs.id, ref.id));
 	return labelsNow;
 }

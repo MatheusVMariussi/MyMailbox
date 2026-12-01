@@ -5,40 +5,42 @@ import { insertInBatches } from "@/lib/db-params";
 import { deleteMessageWithObjects } from "@/lib/email/message-cleanup";
 import { addMessageLabels, createLabel, deleteLabel, LabelError, loadMessageLabelIds, removeMessageLabels, updateLabel } from "@/lib/labels/service";
 import { DecryptionError, EncryptionKeyError } from "@/lib/security/encryption";
-import { createAccountGmailClient, markAccountProblem, type ConnectedAccount } from "./accounts";
-import { GmailApiError, GmailHistoryExpiredError, type GmailClient, type GmailLabel } from "./gmail-api";
-import { gmailLabelColorFor, reconcileLabelColor, type GmailLabelColor } from "./gmail-label-colors";
-import { isImportable, labelSnapshot, localLabelColor, localStateFromLabels, parseLabelSnapshot, sameLabels, type MailDirection } from "./gmail-labels-utils";
-import { ConnectionsNotConfiguredError, ReauthRequiredError } from "./gmail-oauth";
+import { markAccountProblem, type ConnectedAccount } from "./accounts";
+import { isImportable, labelSnapshot, localStateFromLabels, parseLabelSnapshot, sameLabels, type MailDirection } from "./remote-state-utils";
 import { importConnectedMessage } from "./import";
 import { LARGE_RETRY_BYTES, MAX_IMPORT_ATTEMPTS } from "./import-policy";
+import { createAccountProvider } from "./provider";
+import { ChangePositionExpiredError, ConnectionsNotConfiguredError, ProviderApiError, ReauthRequiredError } from "./provider-errors";
+import type { ConnectedProvider, RemoteChanges, RemoteLabel, RemoteMessageContent } from "./provider-types";
 import { enqueueConnectedSync, sendConnectedSync, type ConnectedSyncMessage } from "./sync-queue";
 import { currentChangeSeq, pushMessageState, runConnectedWriteback } from "./writeback";
 
 /** A run holds the account this long; a crashed run's lease simply runs out. */
 const LEASE_MS = 5 * 60_000;
-/** Messages imported per run: each is a Gmail fetch, an R2 write and several D1 writes. */
+/** Messages imported per run: each is a provider fetch, an R2 write and several D1 writes. */
 export const IMPORT_BATCH = 25;
 const LIST_PAGE_SIZE = 500;
 const MAX_LIST_PAGES = 50;
-const MAX_HISTORY_PAGES = 20;
 /** Past this many changed messages in one run, a full reconcile is cheaper than one fetch each. */
 const MAX_TOUCHED = 300;
-const IMPORT_QUERY = "-in:drafts";
 /** Known messages followed one by one in a full reconcile, per run. */
 const MAX_RECONCILE_FOLLOWS = 200;
 
 export type SyncOutcome = "skipped" | "synced" | "requeued" | "reauth" | "failed";
 
+/** `provider` replaces the account's own (tests hand in one over a simulated API). */
+export type SyncOptions = { provider?: ConnectedProvider; now?: Date };
+
 export type SyncContext = {
 	env: CloudflareEnv;
 	db: AppDatabase;
-	client: GmailClient;
+	provider: ConnectedProvider;
 	account: ConnectedAccount;
 	now: Date;
-	/** Gmail user label id → local label id, for the labels that have a twin. */
+	/** Provider user label id → local label id, for the labels that have a twin. */
 	labelMap: Map<string, string>;
 };
+
 
 async function claimAccount(db: AppDatabase, accountId: string, now: Date): Promise<ConnectedAccount | null> {
 	const [account] = await db
@@ -61,7 +63,7 @@ async function claimAccount(db: AppDatabase, accountId: string, now: Date): Prom
 export async function runConnectedSync(
 	env: CloudflareEnv,
 	accountId: string,
-	options: { client?: GmailClient; now?: Date } = {},
+	options: SyncOptions = {},
 ): Promise<SyncOutcome> {
 	const db = getDb(env);
 	const now = options.now ?? new Date();
@@ -69,8 +71,8 @@ export async function runConnectedSync(
 	if (!account) return "skipped";
 	let requeue = false;
 	try {
-		const client = options.client ?? createAccountGmailClient(env, db, account);
-		const context: SyncContext = { env, db, client, account, now, labelMap: new Map() };
+		const provider = options.provider ?? createAccountProvider(env, db, account);
+		const context: SyncContext = { env, db, provider, account, now, labelMap: new Map() };
 		await syncLabels(context);
 		if (account.status === "importing") {
 			requeue = await runImport(context);
@@ -110,15 +112,15 @@ async function readSyncState(db: AppDatabase, accountId: string) {
 
 /**
  * The queue's entry point. A plain message (cron, a run continuing its own work) is one run. A request
- * something waits on (`requestedAt`: a Gmail push, a change made here) is dropped when a run that started
- * after it already succeeded, since that run read Gmail and the local changes after the request; and when
+ * something waits on (`requestedAt`: a provider push, a change made here) is dropped when a run that started
+ * after it already succeeded, since that run read the provider and the local changes after the request; and when
  * it finds a run in progress, which may have read them before, it comes back after BUSY_RETRY_SECONDS
  * instead of waiting for the five-minute cron.
  */
 export async function handleConnectedSyncMessage(
 	env: CloudflareEnv,
 	message: ConnectedSyncMessage,
-	options: { client?: GmailClient; now?: Date } = {},
+	options: SyncOptions = {},
 ): Promise<SyncOutcome> {
 	if (message.requestedAt === undefined) return runConnectedSync(env, message.accountId, options);
 	const db = getDb(env);
@@ -149,13 +151,13 @@ export async function enqueueDueConnectedSyncs(env: CloudflareEnv): Promise<numb
 // --- Labels -----------------------------------------------------------------------------------------
 
 /**
- * Mirrors Gmail user labels and the connected mailbox's labels, both ways. A label new on one side is
- * created on the other; a rename follows whichever side moved away from the last known name; a label
+ * Mirrors the provider's user labels and the connected mailbox's labels, both ways. A label new on one side
+ * is created on the other; a rename follows whichever side moved away from the last known name; a label
  * deleted on one side is deleted on the other (a local delete leaves the map row with a null label).
  */
 async function syncLabels(context: SyncContext): Promise<void> {
-	const { db, client, account, labelMap } = context;
-	const remote = (await client.listLabels()).filter((label) => label.type === "user");
+	const { db, provider, account, labelMap } = context;
+	const remote = await provider.listLabels();
 	const remoteById = new Map(remote.map((label) => [label.id, label]));
 	const maps = await db.select().from(connectedLabelMap).where(eq(connectedLabelMap.accountId, account.id));
 	const local = await db.select().from(labels).where(eq(labels.mailboxId, account.mailboxId));
@@ -167,7 +169,7 @@ async function syncLabels(context: SyncContext): Promise<void> {
 		const localLabel = map.labelId ? localById.get(map.labelId) : undefined;
 		if (!remoteLabel || !localLabel) {
 			// Gone on one side: remove the other twin and the map.
-			if (remoteLabel && !localLabel) await client.deleteLabel(remoteLabel.id);
+			if (remoteLabel && !localLabel) await provider.deleteLabel(remoteLabel.id);
 			if (localLabel && !remoteLabel) await deleteLabel(db, localLabel.id);
 			await db.delete(connectedLabelMap).where(eq(connectedLabelMap.id, map.id));
 			remoteById.delete(map.remoteLabelId);
@@ -183,12 +185,12 @@ async function syncLabels(context: SyncContext): Promise<void> {
 			await db.update(connectedLabelMap).set({ remoteName: remoteLabel.name }).where(eq(connectedLabelMap.id, map.id));
 		} else if (localLabel.name !== map.remoteName) {
 			try {
-				const renamed = await client.renameLabel(remoteLabel.id, localLabel.name);
+				const renamed = await provider.renameLabel(remoteLabel.id, localLabel.name);
 				await db.update(connectedLabelMap).set({ remoteName: renamed.name }).where(eq(connectedLabelMap.id, map.id));
 			} catch (error) {
-				// A clashing name stays local; Gmail keeps the old one, and the next run tries again.
-				if (!(error instanceof GmailApiError) || error.retryable) throw error;
-				console.warn(`Label "${localLabel.name}" could not be renamed in Gmail`, error.message);
+				// A clashing name stays local; the provider keeps the old one, and the next run tries again.
+				if (!(error instanceof ProviderApiError) || error.retryable) throw error;
+				console.warn(`Label "${localLabel.name}" could not be renamed in ${provider.name}`, error.message);
 			}
 		}
 	}
@@ -196,17 +198,17 @@ async function syncLabels(context: SyncContext): Promise<void> {
 	// Remote labels without a twin: adopt a local label of the same name, or create one.
 	for (const remoteLabel of remoteById.values()) {
 		const sameName = local.find((label) => label.name === remoteLabel.name && !mappedLocal.has(label.id));
-		const localId = sameName?.id ?? (await createLocalLabel(db, account, remoteLabel))?.id;
+		const localId = sameName?.id ?? (await createLocalLabel(db, provider, account, remoteLabel))?.id;
 		if (!localId) continue;
 		mappedLocal.add(localId);
 		await db.insert(connectedLabelMap).values({ accountId: account.id, remoteLabelId: remoteLabel.id, labelId: localId, remoteName: remoteLabel.name }).onConflictDoNothing();
 		labelMap.set(remoteLabel.id, localId);
 	}
 
-	// Local labels without a twin (created here since the last run): create them in Gmail.
+	// Local labels without a twin (created here since the last run): create them at the provider.
 	for (const localLabel of local) {
 		if (mappedLocal.has(localLabel.id)) continue;
-		const created = await createRemoteLabel(client, localLabel.name, remote, gmailLabelColorFor(localLabel.color));
+		const created = await createRemoteLabel(provider, localLabel.name, remote, localLabel.color);
 		if (!created) continue;
 		await db.insert(connectedLabelMap).values({ accountId: account.id, remoteLabelId: created.id, labelId: localLabel.id, remoteName: created.name }).onConflictDoNothing();
 		labelMap.set(created.id, localLabel.id);
@@ -214,29 +216,29 @@ async function syncLabels(context: SyncContext): Promise<void> {
 }
 
 /**
- * Creates a Gmail label for a local one. Gmail refuses names that clash with an existing label (a system
- * name, or one already mirrored under another case): the label then stays local-only rather than
+ * Creates a provider label for a local one. A provider refuses names that clash with an existing label (a
+ * system name, or one already mirrored under another case): the label then stays local-only rather than
  * stopping the sync.
  */
-async function createRemoteLabel(client: GmailClient, name: string, remote: GmailLabel[], color: GmailLabelColor): Promise<GmailLabel | null> {
+async function createRemoteLabel(provider: ConnectedProvider, name: string, remote: RemoteLabel[], color: string): Promise<RemoteLabel | null> {
 	try {
-		return await client.createLabel(name, color);
+		return await provider.createLabel(name, color);
 	} catch (error) {
-		if (!(error instanceof GmailApiError) || error.retryable) throw error;
-		// A refused colour must not keep the label out of Gmail: try once more without it.
+		if (!(error instanceof ProviderApiError) || error.retryable) throw error;
+		// A refused colour must not keep the label out of the provider: try once more without it.
 		try {
-			return await client.createLabel(name);
+			return await provider.createLabel(name);
 		} catch (retryError) {
-			if (!(retryError instanceof GmailApiError) || retryError.retryable) throw retryError;
-			console.warn(`Label "${name}" could not be created in Gmail`, retryError.message);
+			if (!(retryError instanceof ProviderApiError) || retryError.retryable) throw retryError;
+			console.warn(`Label "${name}" could not be created in ${provider.name}`, retryError.message);
 			return remote.find((label) => label.name.toLowerCase() === name.toLowerCase()) ?? null;
 		}
 	}
 }
 
-/** Brings a mirrored label's colour into step, in the direction `reconcileLabelColor` decides. */
-async function syncLabelColor(context: SyncContext, localLabel: typeof labels.$inferSelect, remoteLabel: GmailLabel): Promise<void> {
-	const action = reconcileLabelColor(localLabel.color, remoteLabel.color);
+/** Brings a mirrored label's colour into step, in the direction the provider's palette decides. */
+async function syncLabelColor(context: SyncContext, localLabel: typeof labels.$inferSelect, remoteLabel: RemoteLabel): Promise<void> {
+	const action = context.provider.labelColorAction(localLabel.color, remoteLabel);
 	if (action.kind === "adopt") {
 		try {
 			await updateLabel(context.db, { id: localLabel.id, userId: localLabel.userId, mailboxId: localLabel.mailboxId, name: localLabel.name, color: localLabel.color, createdAt: localLabel.createdAt }, { color: action.color });
@@ -247,17 +249,17 @@ async function syncLabelColor(context: SyncContext, localLabel: typeof labels.$i
 	}
 	if (action.kind !== "push") return;
 	try {
-		await context.client.setLabelColor(remoteLabel.id, action.color);
+		await context.provider.setLabelColor(remoteLabel.id, localLabel.color);
 	} catch (error) {
-		// Gmail keeps its colour; the label itself stays in sync, and the next run tries again.
-		if (!(error instanceof GmailApiError) || error.retryable) throw error;
-		console.warn(`Label "${localLabel.name}" colour could not be set in Gmail`, error.message);
+		// The provider keeps its colour; the label itself stays in sync, and the next run tries again.
+		if (!(error instanceof ProviderApiError) || error.retryable) throw error;
+		console.warn(`Label "${localLabel.name}" colour could not be set in ${context.provider.name}`, error.message);
 	}
 }
 
-async function createLocalLabel(db: AppDatabase, account: ConnectedAccount, remote: GmailLabel) {
+async function createLocalLabel(db: AppDatabase, provider: ConnectedProvider, account: ConnectedAccount, remote: RemoteLabel) {
 	try {
-		return await createLabel(db, { userId: account.userId, mailboxId: account.mailboxId, name: remote.name, color: localLabelColor(remote.color) });
+		return await createLabel(db, { userId: account.userId, mailboxId: account.mailboxId, name: remote.name, color: provider.localLabelColor(remote) });
 	} catch (error) {
 		if (error instanceof LabelError) return null;
 		throw error;
@@ -275,20 +277,20 @@ async function renameLocalLabel(db: AppDatabase, label: typeof labels.$inferSele
 // --- First import -----------------------------------------------------------------------------------
 
 /**
- * The first import, in runs. The first run records Gmail's history position; each run then lists one
+ * The first import, in runs. The first run records the provider's change position; each run then lists one
  * page of messages (no Spam, Trash or Drafts) as pending refs, keeping the page token on the account so a
- * mailbox of any size is listed in full, and imports up to IMPORT_BATCH of them. Changes made in Gmail
- * meanwhile are replayed from the recorded position once the account turns active.
+ * mailbox of any size is listed in full, and imports up to IMPORT_BATCH of them. Changes made at the
+ * provider meanwhile are replayed from the recorded position once the account turns active.
  */
 async function runImport(context: SyncContext): Promise<boolean> {
-	const { db, client, account } = context;
+	const { db, provider, account } = context;
 	if (!account.historyId) {
-		const profile = await client.getProfile();
-		// Write-back starts here: what the import writes compares equal to Gmail and sends nothing, while
-		// anything the user changes on imported mail meanwhile is still pushed once the import ends.
+		const position = await provider.currentPosition();
+		// Write-back starts here: what the import writes compares equal to the provider and sends nothing,
+		// while anything the user changes on imported mail meanwhile is still pushed once the import ends.
 		const cursor = await currentChangeSeq(db, account.mailboxId);
-		await db.update(connectedAccounts).set({ historyId: profile.historyId, writebackCursor: cursor, importPageToken: null }).where(eq(connectedAccounts.id, account.id));
-		account.historyId = profile.historyId;
+		await db.update(connectedAccounts).set({ historyId: position, writebackCursor: cursor, importPageToken: null }).where(eq(connectedAccounts.id, account.id));
+		account.historyId = position;
 		account.writebackCursor = cursor;
 		account.importPageToken = null;
 	}
@@ -311,8 +313,8 @@ async function runImport(context: SyncContext): Promise<boolean> {
 
 /** Lists one page of importable messages into pending refs; returns the next page token, if any. */
 async function listPageIntoRefs(context: SyncContext, pageToken: string | undefined, listed?: Set<string>): Promise<string | undefined> {
-	const { db, client, account } = context;
-	const result = await client.listMessages({ query: IMPORT_QUERY, maxResults: LIST_PAGE_SIZE, pageToken });
+	const { db, provider, account } = context;
+	const result = await provider.listImportable(pageToken, LIST_PAGE_SIZE);
 	for (const message of result.messages) listed?.add(message.id);
 	// Each row binds 7 parameters (defaults included), so a fixed chunk of 15 went past D1's 100.
 	await insertInBatches(result.messages, (batch) => db.insert(connectedMessageRefs).values(batch.map((message) => ({
@@ -337,14 +339,14 @@ async function listAllIntoRefs(context: SyncContext): Promise<{ listed: Set<stri
 
 /** Imports up to IMPORT_BATCH pending refs; returns how many are still pending afterwards. */
 async function importPending(context: SyncContext, options: { notify: boolean }): Promise<number> {
-	const { env, db, client, account, labelMap } = context;
+	const { env, db, provider, account, labelMap } = context;
 	const pending = await db.select().from(connectedMessageRefs).where(and(eq(connectedMessageRefs.accountId, account.id), eq(connectedMessageRefs.state, "pending"))).orderBy(connectedMessageRefs.attempts, connectedMessageRefs.id).limit(IMPORT_BATCH);
 	for (const ref of pending) {
 		if (ref.attempts >= MAX_IMPORT_ATTEMPTS) {
 			await leaveOutOfImport(context, ref, "its last try brought the run down");
 			continue;
 		}
-		if (ref.attempts > 0 && await tooLargeToRetry(client, ref.remoteId)) {
+		if (ref.attempts > 0 && await tooLargeToRetry(provider, ref.remoteId)) {
 			await leaveOutOfImport(context, ref, `it failed before and is over ${LARGE_RETRY_BYTES / 1048576} MB`);
 			continue;
 		}
@@ -353,11 +355,11 @@ async function importPending(context: SyncContext, options: { notify: boolean })
 		// attempts first, so the rest of the mailbox goes ahead of a retry.
 		const attempts = ref.attempts + 1;
 		await db.update(connectedMessageRefs).set({ attempts, updatedAt: context.now }).where(eq(connectedMessageRefs.id, ref.id));
-		let remote: Awaited<ReturnType<GmailClient["getRawMessage"]>>;
+		let remote: RemoteMessageContent | null;
 		try {
-			remote = await client.getRawMessage(ref.remoteId);
+			remote = await provider.getMessage(ref.remoteId);
 		} catch (error) {
-			// Gmail refusing the request (rate limit, outage, revoked access) says nothing about the message.
+			// The provider refusing the request (rate limit, outage, revoked access) says nothing about the message.
 			if (isRequestFailure(error)) await db.update(connectedMessageRefs).set({ attempts: ref.attempts }).where(eq(connectedMessageRefs.id, ref.id));
 			throw error;
 		}
@@ -366,26 +368,26 @@ async function importPending(context: SyncContext, options: { notify: boolean })
 			continue;
 		}
 		// Moved to Spam or Trash (or became a draft) since it was listed: followed only if it comes back.
-		if (!isImportable(remote.labelIds)) {
-			await db.update(connectedMessageRefs).set({ state: "tombstone", remoteLabels: labelSnapshot(remote.labelIds), updatedAt: context.now }).where(eq(connectedMessageRefs.id, ref.id));
+		if (!isImportable(remote.labels)) {
+			await db.update(connectedMessageRefs).set({ state: "tombstone", remoteLabels: labelSnapshot(remote.labels), updatedAt: context.now }).where(eq(connectedMessageRefs.id, ref.id));
 			continue;
 		}
 		let outcome: Awaited<ReturnType<typeof importConnectedMessage>>;
 		try {
-			outcome = await importConnectedMessage(env, db, { accountEmail: account.email, mailboxId: account.mailboxId, userId: account.userId }, remote, { remoteLabelToLocal: labelMap, notify: options.notify });
+			outcome = await importConnectedMessage(env, db, { provider: account.provider, accountEmail: account.email, mailboxId: account.mailboxId, userId: account.userId }, remote, { remoteLabelToLocal: labelMap, notify: options.notify });
 		} catch (error) {
 			// One message that keeps failing must not stall the rest: after a few tries it is skipped.
 			console.error(`Connected message ${ref.remoteId} failed to import (attempt ${attempts})`, error);
 			if (attempts >= MAX_IMPORT_ATTEMPTS) await db.update(connectedMessageRefs).set({ state: "tombstone", updatedAt: context.now }).where(eq(connectedMessageRefs.id, ref.id));
 			continue;
 		}
-		// Already here (a reconnection keeping its copies, a restore): bring it to Gmail's current state.
-		if (outcome.kind === "linked") await applyRemoteLabels(context, outcome.messageId, remote.labelIds);
+		// Already here (a reconnection keeping its copies, a restore): bring it to the provider's current state.
+		if (outcome.kind === "linked") await applyRemoteLabels(context, outcome.messageId, remote.labels);
 		await db.update(connectedMessageRefs).set({
 			state: outcome.kind === "unreadable" ? "tombstone" : "imported",
 			messageId: outcome.kind === "unreadable" ? null : outcome.messageId,
 			remoteThreadId: remote.threadId || ref.remoteThreadId,
-			remoteLabels: labelSnapshot(remote.labelIds),
+			remoteLabels: labelSnapshot(remote.labels),
 			updatedAt: context.now,
 		}).where(eq(connectedMessageRefs.id, ref.id));
 	}
@@ -393,7 +395,7 @@ async function importPending(context: SyncContext, options: { notify: boolean })
 	return left;
 }
 
-/** Gives up on a message: it stays in Gmail, and the settings page counts it (`importSkipped`). */
+/** Gives up on a message: it stays at the provider, and the settings page counts it (`importSkipped`). */
 async function leaveOutOfImport(context: SyncContext, ref: RefRow, reason: string): Promise<void> {
 	console.warn(`Connected message ${ref.remoteId} left out of the import: ${reason}`);
 	await context.db.update(connectedMessageRefs)
@@ -401,80 +403,54 @@ async function leaveOutOfImport(context: SyncContext, ref: RefRow, reason: strin
 		.where(eq(connectedMessageRefs.id, ref.id));
 }
 
-async function tooLargeToRetry(client: GmailClient, remoteId: string): Promise<boolean> {
-	const meta = await client.getMessageMeta(remoteId);
-	return (meta?.sizeEstimate ?? 0) > LARGE_RETRY_BYTES;
+async function tooLargeToRetry(provider: ConnectedProvider, remoteId: string): Promise<boolean> {
+	const state = await provider.getMessageState(remoteId);
+	return (state?.size ?? 0) > LARGE_RETRY_BYTES;
 }
 
-/** A request Gmail refused or that never reached it, as opposed to a message that cannot be imported. */
+/** A request the provider refused or that never reached it, as opposed to a message that cannot be imported. */
 function isRequestFailure(error: unknown): boolean {
-	return error instanceof GmailApiError || error instanceof ReauthRequiredError || error instanceof TypeError;
+	return error instanceof ProviderApiError || error instanceof ReauthRequiredError || error instanceof TypeError;
 }
 
-// --- Changes from Gmail -----------------------------------------------------------------------------
+// --- Changes from the provider ----------------------------------------------------------------------
 
 type RefRow = typeof connectedMessageRefs.$inferSelect;
 
 /**
- * Reads Gmail's history since the stored position and brings each touched message to its current Gmail
- * state. A history position Gmail no longer has (about a week) falls back to a full reconcile.
+ * Reads the provider's changes since the stored position and brings each touched message to its current
+ * provider state. A position the provider no longer keeps (Gmail: about a week) falls back to a full
+ * reconcile.
  */
 async function runIncremental(context: SyncContext): Promise<boolean> {
-	const { db, client, account } = context;
+	const { db, provider, account } = context;
 	if (!account.historyId) return false;
-	const touched = new Set<string>();
-	const deleted = new Set<string>();
-	let position = account.historyId;
-	let complete = true;
+	let changes: RemoteChanges;
 	try {
-		let pageToken: string | undefined;
-		let latest = position;
-		for (let page = 0; ; page++) {
-			const result = await client.listHistory(account.historyId, pageToken);
-			for (const record of result.history) {
-				for (const item of record.messagesAdded ?? []) touched.add(item.message.id);
-				for (const item of record.labelsAdded ?? []) touched.add(item.message.id);
-				for (const item of record.labelsRemoved ?? []) touched.add(item.message.id);
-				for (const item of record.messagesDeleted ?? []) {
-					deleted.add(item.message.id);
-					touched.delete(item.message.id);
-				}
-				latest = record.id;
-			}
-			pageToken = result.nextPageToken;
-			if (!pageToken) {
-				latest = result.historyId;
-				break;
-			}
-			if (page + 1 >= MAX_HISTORY_PAGES) {
-				complete = false;
-				break;
-			}
-		}
-		position = latest;
+		changes = await provider.listChanges(account.historyId);
 	} catch (error) {
-		if (error instanceof GmailHistoryExpiredError) return runFullReconcile(context);
+		if (error instanceof ChangePositionExpiredError) return runFullReconcile(context);
 		throw error;
 	}
-	if (touched.size > MAX_TOUCHED) return runFullReconcile(context);
+	if (changes.touched.length > MAX_TOUCHED) return runFullReconcile(context);
 
-	for (const remoteId of deleted) await forgetRemoteMessage(context, remoteId);
-	const refs = await loadRefs(db, account.id, [...touched]);
-	for (const remoteId of touched) await followRemoteMessage(context, remoteId, refs.get(remoteId) ?? null);
+	for (const remoteId of changes.deleted) await forgetRemoteMessage(context, remoteId);
+	const refs = await loadRefs(db, account.id, changes.touched);
+	for (const remoteId of changes.touched) await followRemoteMessage(context, remoteId, refs.get(remoteId) ?? null);
 
-	await db.update(connectedAccounts).set({ historyId: position }).where(eq(connectedAccounts.id, account.id));
-	account.historyId = position;
+	await db.update(connectedAccounts).set({ historyId: changes.position }).where(eq(connectedAccounts.id, account.id));
+	account.historyId = changes.position;
 	const remaining = await importPending(context, { notify: true });
-	return remaining > 0 || !complete;
+	return remaining > 0 || !changes.complete;
 }
 
 /**
  * Catch-up after a long pause: lists every importable message again, imports the new ones, follows the
- * known ones that left the list (moved to Spam or Trash, or deleted), and restarts history from now.
+ * known ones that left the list (moved to Spam or Trash, or deleted), and restarts the changes from now.
  */
 async function runFullReconcile(context: SyncContext): Promise<boolean> {
-	const { db, client, account } = context;
-	const profile = await client.getProfile();
+	const { db, provider, account } = context;
+	const position = await provider.currentPosition();
 	const { listed, complete } = await listAllIntoRefs(context);
 	// Only a complete list says which known messages left it; a capped one would read as mass deletion.
 	if (complete) {
@@ -489,8 +465,8 @@ async function runFullReconcile(context: SyncContext): Promise<boolean> {
 	} else {
 		console.warn(`Connected account ${account.id}: full reconcile listed only the first ${MAX_LIST_PAGES * LIST_PAGE_SIZE} messages`);
 	}
-	await db.update(connectedAccounts).set({ historyId: profile.historyId }).where(eq(connectedAccounts.id, account.id));
-	account.historyId = profile.historyId;
+	await db.update(connectedAccounts).set({ historyId: position }).where(eq(connectedAccounts.id, account.id));
+	account.historyId = position;
 	const remaining = await importPending(context, { notify: false });
 	return remaining > 0;
 }
@@ -524,33 +500,33 @@ async function forgetRemoteMessage(context: SyncContext, remoteId: string): Prom
 	await db.delete(connectedMessageRefs).where(eq(connectedMessageRefs.id, ref.id));
 }
 
-/** Brings one message to its current Gmail state: import it, follow its labels, or forget it. */
+/** Brings one message to its current provider state: import it, follow its labels, or forget it. */
 async function followRemoteMessage(context: SyncContext, remoteId: string, ref: RefRow | null): Promise<void> {
-	const { db, client, account, now } = context;
-	const meta = await client.getMessageMeta(remoteId);
+	const { db, provider, account, now } = context;
+	const meta = await provider.getMessageState(remoteId);
 	if (!meta) {
 		await forgetRemoteMessage(context, remoteId);
 		return;
 	}
 	if (!ref) {
-		if (isImportable(meta.labelIds)) {
+		if (isImportable(meta.labels)) {
 			await db.insert(connectedMessageRefs).values({ accountId: account.id, remoteId, remoteThreadId: meta.threadId, state: "pending" }).onConflictDoNothing();
 		}
 		return;
 	}
 	if (ref.state === "tombstone") {
-		// Deleted here or skipped: it comes back only once it left Gmail's Trash and Spam.
-		if (isImportable(meta.labelIds)) {
-			await db.update(connectedMessageRefs).set({ state: "pending", messageId: null, remoteLabels: labelSnapshot(meta.labelIds), updatedAt: now }).where(eq(connectedMessageRefs.id, ref.id));
+		// Deleted here or skipped: it comes back only once it left the provider's Trash and Spam.
+		if (isImportable(meta.labels)) {
+			await db.update(connectedMessageRefs).set({ state: "pending", messageId: null, remoteLabels: labelSnapshot(meta.labels), updatedAt: now }).where(eq(connectedMessageRefs.id, ref.id));
 		}
 		return;
 	}
 	if (ref.state !== "imported" || !ref.messageId) return;
 	// Unchanged since the last time this side saw or wrote it: nothing to apply.
-	if (sameLabels(parseLabelSnapshot(ref.remoteLabels), meta.labelIds)) return;
-	// Changed here since the last write-back too: send this side's change first, then take what Gmail
-	// reports back, which then holds both changes.
-	let remoteLabels: readonly string[] = meta.labelIds;
+	if (sameLabels(parseLabelSnapshot(ref.remoteLabels), meta.labels)) return;
+	// Changed here since the last write-back too: send this side's change first, then take what the
+	// provider reports back, which then holds both changes.
+	let remoteLabels: readonly string[] = meta.labels;
 	if (await hasLocalChangeSince(db, account.mailboxId, ref.messageId, account.writebackCursor)) {
 		const merged = await pushMessageState(context, ref);
 		if (merged) remoteLabels = merged;
@@ -559,7 +535,7 @@ async function followRemoteMessage(context: SyncContext, remoteId: string, ref: 
 	await db.update(connectedMessageRefs).set({ remoteLabels: labelSnapshot(remoteLabels), updatedAt: now }).where(eq(connectedMessageRefs.id, ref.id));
 }
 
-/** Sets a local message's status, read, starred and mirrored labels from its Gmail labels. */
+/** Sets a local message's status, read, starred and mirrored labels from its remote labels. */
 export async function applyRemoteLabels(context: Pick<SyncContext, "db" | "labelMap">, messageId: string, remoteLabels: readonly string[]): Promise<void> {
 	const { db, labelMap } = context;
 	const [message] = await db.select({ direction: messages.direction }).from(messages).where(eq(messages.id, messageId)).limit(1);
@@ -570,7 +546,7 @@ export async function applyRemoteLabels(context: Pick<SyncContext, "db" | "label
 	const wanted = new Set(remoteLabels.map((label) => labelMap.get(label)).filter((label): label is string => !!label));
 	const current = new Set((await loadMessageLabelIds(db, [messageId])).get(messageId) ?? []);
 	const add = [...wanted].filter((labelId) => !current.has(labelId));
-	// Only mirrored labels follow Gmail; a label the app has no twin for yet is left alone.
+	// Only mirrored labels follow the provider; a label the app has no twin for yet is left alone.
 	const remove = [...current].filter((labelId) => mirrored.has(labelId) && !wanted.has(labelId));
 	if (add.length) await addMessageLabels(db, add.map((labelId) => ({ messageId, labelId })));
 	if (remove.length) await removeMessageLabels(db, remove.map((labelId) => ({ messageId, labelId })));

@@ -3,26 +3,23 @@
  * get an access token (refreshed on a 401) and decides what to do with the answers.
  */
 import type { GmailLabelColor } from "./gmail-label-colors";
+import { ChangePositionExpiredError, ProviderApiError } from "./provider-errors";
 
 const API_BASE = "https://gmail.googleapis.com/gmail/v1/users/me";
 /** Media upload endpoints take whole messages up to 35 MB; the JSON `raw` field is meant for small ones. */
 const UPLOAD_BASE = "https://gmail.googleapis.com/upload/gmail/v1/users/me";
 const REQUEST_TIMEOUT_MS = 20_000;
 
-export class GmailApiError extends Error {
-	constructor(readonly status: number, readonly reason: string | null, message: string) {
-		super(message);
+/** A Gmail API call that failed; rate limits and server errors pass, so a queue retry may succeed. */
+export class GmailApiError extends ProviderApiError {
+	constructor(status: number, reason: string | null, message: string) {
+		super(status, reason, message);
 		this.name = "GmailApiError";
-	}
-
-	/** Rate limits and server errors pass; a queue retry may succeed. */
-	get retryable(): boolean {
-		return this.status === 429 || this.status >= 500;
 	}
 }
 
 /** The history position is too old (Gmail keeps about a week): only a full reconcile can catch up. */
-export class GmailHistoryExpiredError extends Error {
+export class GmailHistoryExpiredError extends ChangePositionExpiredError {
 	constructor() {
 		super("Gmail history is no longer available from this position");
 		this.name = "GmailHistoryExpiredError";

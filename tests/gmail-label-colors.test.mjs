@@ -80,3 +80,8 @@ test("a colour that came from Gmail follows Gmail", () => {
 	assert.deepEqual(m.reconcileLabelColor("#16a766", { backgroundColor: "#FB4C2F", textColor: WHITE }), { kind: "adopt", color: "#fb4c2f" });
 	assert.deepEqual(m.reconcileLabelColor("#16a766", undefined), { kind: "adopt", color: m.DEFAULT_LABEL_COLOR }, "colour removed in Gmail");
 });
+
+test("a label new from Gmail takes its Gmail colour here, or the default colour", () => {
+	assert.equal(m.localLabelColor({ backgroundColor: "#FB4C2F" }), "#fb4c2f");
+	assert.equal(m.localLabelColor(undefined), "#2563eb");
+});

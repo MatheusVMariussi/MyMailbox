@@ -16,11 +16,11 @@ import { addMessageLabels } from "@/lib/labels/service";
 import { resolveProjectSafely } from "@/lib/projects/service";
 import { toSenderAddress } from "@/lib/promotions/classify-utils";
 import { getMailboxNotificationUserIds, notifyUsersOfNewMessage } from "@/lib/realtime/utils";
-import { base64UrlToBytes } from "@/lib/security/base64url";
-import type { GmailRawMessage } from "./gmail-api";
-import { categoryFromLabels, directionFromLabels, localStateFromLabels } from "./gmail-labels-utils";
+import { categoryFromLabels, directionFromLabels, localStateFromLabels } from "./remote-state-utils";
+import type { ConnectedProviderKind, RemoteMessageContent } from "./provider-types";
 
 export type ImportTarget = {
+	provider: ConnectedProviderKind;
 	accountEmail: string;
 	mailboxId: string;
 	userId: string;
@@ -28,14 +28,17 @@ export type ImportTarget = {
 
 export type ImportOutcome =
 	| { kind: "imported"; messageId: string }
-	/** Already stored: the same Gmail message (a reconnection, a restore) or our own send, by Message-ID. */
+	/** Already stored: the same provider message (a reconnection, a restore) or our own send, by Message-ID. */
 	| { kind: "linked"; messageId: string }
 	/** The MIME could not be read; the message is skipped for good. */
 	| { kind: "unreadable" };
 
-/** Where a connected message's raw MIME lives. Derived from the Gmail id, so the local id is stable too. */
-export function connectedRawKey(accountEmail: string, remoteId: string): string {
-	return `connected/gmail/${accountEmail.toLowerCase()}/${remoteId}.eml`;
+/**
+ * Where a connected message's raw MIME lives. Derived from the provider's id, so the local id is stable
+ * too: a Gmail message keeps `connected/gmail/<address>/<id>.eml` for good.
+ */
+export function connectedRawKey(provider: ConnectedProviderKind, accountEmail: string, remoteId: string): string {
+	return `connected/${provider}/${accountEmail.toLowerCase()}/${remoteId}.eml`;
 }
 
 async function findOwnSend(db: AppDatabase, mailboxId: string, providerMessageId: string | null): Promise<string | null> {
@@ -51,24 +54,24 @@ async function findOwnSend(db: AppDatabase, mailboxId: string, providerMessageId
 }
 
 /**
- * Stores one Gmail message as a local message of the connected mailbox, from its raw MIME, with the
- * state its labels give it (Gmail's own spam verdict included; the local spam filter, auto-reply and
- * domain rules do not apply). `remoteLabelToLocal` maps Gmail user labels to the mailbox's labels.
- * Only incremental mail is announced (`notify`); the first import is silent.
+ * Stores one provider message as a local message of the connected mailbox, from its raw MIME, with the
+ * state its remote labels give it (the provider's own spam verdict included; the local spam filter,
+ * auto-reply and domain rules do not apply). `remoteLabelToLocal` maps the provider's user labels to the
+ * mailbox's labels. Only incremental mail is announced (`notify`); the first import is silent.
  */
 export async function importConnectedMessage(
 	env: CloudflareEnv,
 	db: AppDatabase,
 	target: ImportTarget,
-	remote: GmailRawMessage,
+	remote: RemoteMessageContent,
 	options: { remoteLabelToLocal: ReadonlyMap<string, string>; notify: boolean },
 ): Promise<ImportOutcome> {
-	const rawKey = connectedRawKey(target.accountEmail, remote.id);
+	const rawKey = connectedRawKey(target.provider, target.accountEmail, remote.id);
 	const messageId = await inboundMessageId(rawKey);
 	const [existing] = await db.select({ id: messages.id }).from(messages).where(eq(messages.id, messageId)).limit(1);
 	if (existing) return { kind: "linked", messageId };
 
-	const bytes = base64UrlToBytes(remote.raw);
+	const bytes = remote.bytes();
 	if (!bytes) return { kind: "unreadable" };
 	let parsed: Awaited<ReturnType<typeof parseRawMime>>;
 	try {
@@ -78,18 +81,16 @@ export async function importConnectedMessage(
 		return { kind: "unreadable" };
 	}
 
-	const direction = directionFromLabels(remote.labelIds);
+	const direction = directionFromLabels(remote.labels);
 	if (direction === "outbound") {
 		const own = await findOwnSend(db, target.mailboxId, parsed.messageId);
 		if (own) return { kind: "linked", messageId: own };
 	}
 
-	const state = localStateFromLabels(remote.labelIds, direction);
+	const state = localStateFromLabels(remote.labels, direction);
 	const fromAddr = parsed.fromAddr ?? "";
 	const toAddr = parsed.toAddr ?? target.accountEmail;
-	const createdAt = Number.isFinite(Number(remote.internalDate)) && Number(remote.internalDate) > 0
-		? new Date(Number(remote.internalDate))
-		: parsed.date ?? new Date();
+	const createdAt = remote.receivedAt ?? parsed.date ?? new Date();
 	const project = await resolveProjectSafely(db, target.userId, target.accountEmail);
 	let threadId: string;
 	try {
@@ -129,7 +130,7 @@ export async function importConnectedMessage(
 			inReplyTo: parsed.inReplyTo,
 			references: parsed.references.length ? parsed.references.join(" ") : null,
 			hasUnsubscribe: direction === "inbound" && (!!extractUnsubscribeUrlFromRaw(bytes.buffer) || !!extractUnsubscribeLinkFromBody(parsed.html, parsed.text)),
-			category: direction === "inbound" ? categoryFromLabels(remote.labelIds) : null,
+			category: direction === "inbound" ? categoryFromLabels(remote.labels) : null,
 			senderAddress: toSenderAddress(fromAddr),
 			deliveredTo: direction === "inbound" ? normalizeEmailAddress(target.accountEmail) || null : null,
 			projectId: project?.id ?? null,
@@ -144,7 +145,7 @@ export async function importConnectedMessage(
 		throw error;
 	}
 
-	const localLabels = remote.labelIds.map((label) => options.remoteLabelToLocal.get(label)).filter((label): label is string => !!label);
+	const localLabels = remote.labels.map((label) => options.remoteLabelToLocal.get(label)).filter((label): label is string => !!label);
 	if (localLabels.length > 0) {
 		try {
 			await addMessageLabels(db, localLabels.map((labelId) => ({ messageId, labelId })));
@@ -165,7 +166,7 @@ export async function importConnectedMessage(
 				fromAddr,
 				contact,
 				subject: parsed.subject,
-				category: categoryFromLabels(remote.labelIds),
+				category: categoryFromLabels(remote.labels),
 			}));
 		} catch (error) {
 			console.error(`Notification for connected message ${remote.id} failed`, error);

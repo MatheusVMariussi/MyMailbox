@@ -86,13 +86,13 @@ export async function startGmailWatch(env: CloudflareEnv, client: GmailClient, a
 	}
 }
 
-/** Renews the watch of every syncing account; runs hourly from the five-minute cron. Returns how many succeeded. */
+/** Renews the watch of every syncing Gmail account; runs hourly from the five-minute cron. Returns how many succeeded. */
 export async function renewGmailWatches(env: CloudflareEnv): Promise<number> {
 	if (!gmailPushConfig(env)) return 0;
 	const db = getDb(env);
 	let accounts: (typeof connectedAccounts.$inferSelect)[];
 	try {
-		accounts = await db.select().from(connectedAccounts).where(inArray(connectedAccounts.status, [...SYNCING]));
+		accounts = await db.select().from(connectedAccounts).where(and(eq(connectedAccounts.provider, "gmail"), inArray(connectedAccounts.status, [...SYNCING])));
 	} catch (error) {
 		if (isMissingTableError(error)) return 0;
 		throw error;

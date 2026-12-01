@@ -6,10 +6,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const directory = mkdtempSync(join(root, "node_modules", "mymailbox-gmail-labels-"));
+const directory = mkdtempSync(join(root, "node_modules", "mymailbox-remote-state-"));
 after(() => rmSync(directory, { recursive: true, force: true }));
 await build({
-	stdin: { contents: `export * from "./src/lib/connections/gmail-labels-utils.ts";`, resolveDir: root, sourcefile: "gmail-labels-entry.ts" },
+	stdin: { contents: `export * from "./src/lib/connections/remote-state-utils.ts";`, resolveDir: root, sourcefile: "remote-state-entry.ts" },
 	outfile: join(directory, "entry.mjs"),
 	bundle: true,
 	platform: "node",
@@ -21,7 +21,7 @@ await build({
 });
 const m = await import(pathToFileURL(join(directory, "entry.mjs")).href);
 
-test("Gmail labels give the local folder, read and star", () => {
+test("remote labels give the local folder, read and star", () => {
 	assert.deepEqual(m.localStateFromLabels(["INBOX", "UNREAD"], "inbound"), { status: "received", read: false, starred: false });
 	assert.deepEqual(m.localStateFromLabels(["STARRED", "IMPORTANT"], "inbound"), { status: "archived", read: true, starred: true });
 	assert.equal(m.localStateFromLabels(["INBOX", "TRASH"], "inbound").status, "trash", "Trash wins over Inbox");
@@ -33,7 +33,7 @@ test("Gmail labels give the local folder, read and star", () => {
 	assert.equal(m.isImportable(["DRAFT"]), false);
 });
 
-test("the desired Gmail labels keep what the app does not own", () => {
+test("the desired remote labels keep what the app does not own", () => {
 	const desired = m.desiredRemoteLabels({
 		current: ["INBOX", "UNREAD", "IMPORTANT", "CATEGORY_UPDATES", "Label_1", "Label_unmapped"],
 		state: { status: "archived", read: true, starred: true },
@@ -46,7 +46,7 @@ test("the desired Gmail labels keep what the app does not own", () => {
 test("the change to send moves Trash through trash/untrash and the rest through modify", () => {
 	assert.deepEqual(m.remoteLabelChange(["INBOX", "UNREAD"], ["TRASH"]), { trash: true, untrash: false, add: [], remove: ["INBOX", "UNREAD"] });
 	assert.deepEqual(m.remoteLabelChange(["TRASH"], ["INBOX"]), { trash: false, untrash: true, add: ["INBOX"], remove: [] });
-	assert.equal(m.isEmptyChange(m.remoteLabelChange(["B", "A"], ["A", "B"])), true);
+	assert.deepEqual(m.remoteLabelChange(["B", "A"], ["A", "B"]), { trash: false, untrash: false, add: [], remove: [] });
 });
 
 test("snapshots are sorted, deduplicated and tolerant of bad input", () => {
@@ -54,6 +54,4 @@ test("snapshots are sorted, deduplicated and tolerant of bad input", () => {
 	assert.deepEqual(m.parseLabelSnapshot('["UNREAD","INBOX"]'), ["INBOX", "UNREAD"]);
 	assert.deepEqual(m.parseLabelSnapshot("not json"), []);
 	assert.equal(m.sameLabels(["A", "B"], ["B", "A"]), true);
-	assert.equal(m.localLabelColor({ backgroundColor: "#FB4C2F" }), "#fb4c2f");
-	assert.equal(m.localLabelColor(undefined), "#2563eb");
 });

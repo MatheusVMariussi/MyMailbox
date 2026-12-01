@@ -6,10 +6,11 @@ import type { OutboundProviderMessage } from "@/lib/email/outbound-provider-type
 import { normalizeMessageId } from "@/lib/email/thread-lookup";
 import { isMissingTableError } from "@/lib/database-errors";
 import { newId } from "@/lib/ids";
-import { createAccountGmailClient, type ConnectedAccount } from "./accounts";
-import type { GmailClient } from "./gmail-api";
-import { labelSnapshot } from "./gmail-labels-utils";
+import type { ConnectedAccount } from "./accounts";
+import { REMOTE_LABEL, labelSnapshot } from "./remote-state-utils";
 import { buildRawMessage } from "./mime";
+import { createAccountProvider } from "./provider";
+import type { ConnectedProvider } from "./provider-types";
 
 /**
  * The connected account a send from this mailbox goes through, or null when the mailbox sends through
@@ -19,7 +20,7 @@ export async function findConnectedSender(db: AppDatabase, mailboxId: string, fr
 	try {
 		const [account] = await db.select().from(connectedAccounts).where(eq(connectedAccounts.mailboxId, mailboxId)).limit(1);
 		if (!account) return null;
-		// Only the account's own address goes out through Gmail; Gmail would rewrite any other From.
+		// Only the account's own address goes out through the provider, which would rewrite any other From.
 		return getEmailAddress(from).toLowerCase() === account.email ? account : null;
 	} catch (error) {
 		if (isMissingTableError(error)) return null;
@@ -27,7 +28,7 @@ export async function findConnectedSender(db: AppDatabase, mailboxId: string, fr
 	}
 }
 
-/** The Gmail thread of the message this one answers, so Gmail files the reply in the same conversation. */
+/** The provider thread of the message this one answers, so the provider files the reply in the same conversation. */
 async function remoteThreadFor(db: AppDatabase, account: ConnectedAccount, inReplyTo: string | undefined): Promise<string | null> {
 	const parent = normalizeMessageId(inReplyTo);
 	if (!parent) return null;
@@ -46,26 +47,26 @@ function headerValue(headers: Record<string, string> | undefined, name: string):
 }
 
 /**
- * Sends through Gmail (messages.send), from the connected address: Gmail signs it, it passes Gmail's own
- * SPF/DKIM, and it lands in Gmail's Sent. The local row is linked to the Gmail message at once, so the
- * sync recognizes it instead of importing a second copy; its Message-ID is set before the send for the
- * same reason. Returns the Message-ID (without brackets, as sent rows store it).
+ * Sends through the account's provider (Gmail: messages.send), from the connected address: the provider
+ * signs it, it passes the provider's own SPF/DKIM, and it lands in its Sent. The local row is linked to the
+ * provider message at once, so the sync recognizes it instead of importing a second copy; its Message-ID
+ * is set before the send for the same reason. Returns the Message-ID (without brackets, as sent rows store it).
  */
 export async function sendThroughConnectedAccount(
 	env: CloudflareEnv,
 	db: AppDatabase,
 	account: ConnectedAccount,
 	message: OutboundProviderMessage,
-	options: { localMessageId: string; client?: GmailClient },
+	options: { localMessageId: string; provider?: ConnectedProvider },
 ): Promise<{ messageId: string }> {
-	const client = options.client ?? createAccountGmailClient(env, db, account);
+	const provider = options.provider ?? createAccountProvider(env, db, account);
 	const domain = account.email.slice(account.email.lastIndexOf("@") + 1);
 	const ownMessageId = `${newId("mm")}@${domain}`;
 	await db.update(messages).set({ providerMessageId: ownMessageId }).where(eq(messages.id, options.localMessageId));
 	const threadId = await remoteThreadFor(db, account, headerValue(message.headers, "In-Reply-To"));
-	const sent = await client.sendRawMessage(buildRawMessage(message, { messageId: ownMessageId, date: new Date() }), threadId);
-	// Gmail has the message now: nothing below may fail the send, or a retry would send it twice. Without
-	// the link, the sync still recognizes the copy by the Message-ID set above.
+	const sent = await provider.sendMessage(buildRawMessage(message, { messageId: ownMessageId, date: new Date() }), threadId);
+	// The provider has the message now: nothing below may fail the send, or a retry would send it twice.
+	// Without the link, the sync still recognizes the copy by the Message-ID set above.
 	try {
 		await db.insert(connectedMessageRefs).values({
 			accountId: account.id,
@@ -73,7 +74,7 @@ export async function sendThroughConnectedAccount(
 			remoteThreadId: sent.threadId || threadId,
 			messageId: options.localMessageId,
 			state: "imported",
-			remoteLabels: labelSnapshot(sent.labelIds.length ? sent.labelIds : ["SENT"]),
+			remoteLabels: labelSnapshot(sent.labels.length ? sent.labels : [REMOTE_LABEL.SENT]),
 		}).onConflictDoUpdate({
 			target: [connectedMessageRefs.accountId, connectedMessageRefs.remoteId],
 			set: { messageId: options.localMessageId, state: "imported" },
@@ -81,16 +82,16 @@ export async function sendThroughConnectedAccount(
 	} catch (error) {
 		console.error(`Sent message ${sent.id} could not be linked to its local copy`, error);
 	}
-	// Gmail normally keeps the Message-ID it was given; read it back in case it replaced it.
-	const actual = normalizeMessageId(await client.getMessageHeader(sent.id, "Message-ID").catch(() => null));
+	// The provider normally keeps the Message-ID it was given; read it back in case it replaced it.
+	const actual = normalizeMessageId(await provider.getInternetMessageId(sent.id).catch(() => null));
 	return { messageId: actual ?? ownMessageId };
 }
 
 /**
  * A one-off message from a connected address that is not one of the user's own sends (a mailto:
- * unsubscribe). Gmail files it in its Sent, and the next sync brings that copy in like any other.
+ * unsubscribe). The provider files it in its Sent, and the next sync brings that copy in like any other.
  */
 export async function sendStandaloneThroughConnectedAccount(env: CloudflareEnv, db: AppDatabase, account: ConnectedAccount, message: OutboundProviderMessage): Promise<void> {
 	const domain = account.email.slice(account.email.lastIndexOf("@") + 1);
-	await createAccountGmailClient(env, db, account).sendRawMessage(buildRawMessage(message, { messageId: `${newId("mm")}@${domain}`, date: new Date() }));
+	await createAccountProvider(env, db, account).sendMessage(buildRawMessage(message, { messageId: `${newId("mm")}@${domain}`, date: new Date() }), null);
 }

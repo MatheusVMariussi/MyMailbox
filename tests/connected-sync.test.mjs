@@ -10,6 +10,7 @@ const { app, newDatabase } = await loadApp("connected-sync", `
 	export { connectGmailAccount, listConnectedAccounts } from "./src/lib/connections/accounts.ts";
 	export { handleConnectedSyncMessage, runConnectedSync } from "./src/lib/connections/sync.ts";
 	export { GmailApiError, GmailHistoryExpiredError } from "./src/lib/connections/gmail-api.ts";
+	export { createGmailProvider } from "./src/lib/connections/gmail-provider.ts";
 `);
 
 const KEY = Buffer.alloc(32, 5).toString("base64");
@@ -104,6 +105,8 @@ function fakeGmail({ pageSize = 10 } = {}) {
 	};
 	return {
 		client,
+		// The sync talks to providers; this one is the real Gmail provider over the simulated API.
+		provider: app.createGmailProvider(client),
 		calls,
 		labels,
 		messages,
@@ -166,7 +169,7 @@ async function setup(t, { failingKeys = [], pageSize } = {}) {
 		tokens: { accessToken: "a", expiresAt: new Date(Date.now() + 3_600_000), refreshToken: "1//r", scope: "x" },
 		client: gmail.client,
 	});
-	const sync = async () => app.runConnectedSync(env, connection.accountId, { client: gmail.client });
+	const sync = async () => app.runConnectedSync(env, connection.accountId, { provider: gmail.provider });
 	const syncUntilSettled = async () => {
 		for (let run = 0; run < 20; run++) {
 			if ((await sync()) !== "requeued") return;
@@ -477,15 +480,15 @@ test("a push that meets a running sync comes back after it, a few times at most"
 	ctx.queued.length = 0;
 
 	const push = { kind: "connected.sync", accountId: ctx.connection.accountId, requestedAt: Date.now() + 5_000 };
-	assert.equal(await app.handleConnectedSyncMessage(ctx.env, push, { client: ctx.gmail.client }), "skipped");
+	assert.equal(await app.handleConnectedSyncMessage(ctx.env, push, { provider: ctx.gmail.provider }), "skipped");
 	assert.deepEqual(ctx.queued.map(({ body, options }) => [body.deferrals, options?.delaySeconds]), [[1, 10]]);
 
 	ctx.queued.length = 0;
-	await app.handleConnectedSyncMessage(ctx.env, { ...push, deferrals: 6 }, { client: ctx.gmail.client });
+	await app.handleConnectedSyncMessage(ctx.env, { ...push, deferrals: 6 }, { provider: ctx.gmail.provider });
 	assert.equal(ctx.queued.length, 0, "after about a minute the five-minute cron takes over");
 
 	// The cron's own runs are not requests anyone waits on.
-	await app.handleConnectedSyncMessage(ctx.env, { kind: "connected.sync", accountId: ctx.connection.accountId }, { client: ctx.gmail.client });
+	await app.handleConnectedSyncMessage(ctx.env, { kind: "connected.sync", accountId: ctx.connection.accountId }, { provider: ctx.gmail.provider });
 	assert.equal(ctx.queued.length, 0);
 });
 
@@ -499,12 +502,12 @@ test("a request that a later successful run already covered is dropped without r
 	let historyReads = 0;
 	ctx.gmail.client.listHistory = async (...args) => { historyReads += 1; return calls(...args); };
 
-	const outcome = await app.handleConnectedSyncMessage(ctx.env, { kind: "connected.sync", accountId: ctx.connection.accountId, requestedAt }, { client: ctx.gmail.client });
+	const outcome = await app.handleConnectedSyncMessage(ctx.env, { kind: "connected.sync", accountId: ctx.connection.accountId, requestedAt }, { provider: ctx.gmail.provider });
 	assert.equal(outcome, "skipped");
 	assert.equal(historyReads, 0);
 	assert.equal(ctx.queued.length, 0);
 
-	const fresh = await app.handleConnectedSyncMessage(ctx.env, { kind: "connected.sync", accountId: ctx.connection.accountId, requestedAt: Date.now() + 5_000 }, { client: ctx.gmail.client });
+	const fresh = await app.handleConnectedSyncMessage(ctx.env, { kind: "connected.sync", accountId: ctx.connection.accountId, requestedAt: Date.now() + 5_000 }, { provider: ctx.gmail.provider });
 	assert.equal(fresh, "synced", "a request newer than the last run still runs");
 	assert.equal(historyReads, 1);
 });
