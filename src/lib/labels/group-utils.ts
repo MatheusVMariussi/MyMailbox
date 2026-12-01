@@ -1,6 +1,6 @@
 import type { NavLabel } from "@/components/dashboard-nav-types";
 
-/** Same-named labels of different mailboxes, shown as one entry in the unified sidebar and menus. */
+/** Same-named labels of different mailboxes, offered as one entry to a selection that spans them. */
 export type LabelGroup = NavLabel & {
 	/** Every label id in the group, in list order; `id` is the first. */
 	ids: string[];
@@ -24,6 +24,28 @@ export function groupLabelsByName(labels: readonly NavLabel[]): LabelGroup[] {
 		groups.set(label.name, { ...label, ids: [label.id], filter: label.id });
 	}
 	return [...groups.values()];
+}
+
+/**
+ * The label groups that apply to mail of every given mailbox: one per name that each of them has, made of
+ * those mailboxes' labels only, so `id` is a label of one of them. The server applies, per message, the label
+ * of that name in the message's own mailbox, and skips mail whose mailbox has none.
+ */
+export function labelGroupsForMailboxes(labels: readonly NavLabel[], mailboxIds: Iterable<string | null | undefined>): LabelGroup[] {
+	const wanted = new Set<string>();
+	for (const mailboxId of mailboxIds) if (mailboxId) wanted.add(mailboxId);
+	if (wanted.size === 0) return [];
+	const inScope = labels.filter((label) => wanted.has(label.mailboxId));
+	const mailboxOf = new Map(inScope.map((label) => [label.id, label.mailboxId]));
+	return groupLabelsByName(inScope).filter((group) => new Set(group.ids.map((id) => mailboxOf.get(id))).size === wanted.size);
+}
+
+/**
+ * Whether the sidebar lists labels. A label belongs to one mailbox, so the unified view of several mailboxes
+ * lists none (choosing an inbox in the switcher shows its labels); with a single mailbox it is that mailbox.
+ */
+export function sidebarListsLabels(scopeMailboxId: string | null, mailboxCount: number): boolean {
+	return scopeMailboxId !== null || mailboxCount <= 1;
 }
 
 /** The group each label id belongs to. */

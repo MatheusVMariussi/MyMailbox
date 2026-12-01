@@ -35,7 +35,7 @@ import { LabelDialog } from "./labels/label-dialog";
 import { useListScope } from "./list-scope-provider";
 import { useScopeLabels } from "./messages/use-scope-labels";
 import { ProjectsNav } from "./projects/projects-nav";
-import { sumLabelCounts } from "@/lib/labels/group-utils";
+import { sidebarListsLabels, sumLabelCounts } from "@/lib/labels/group-utils";
 import { NavSectionHeader, useSectionOpen } from "./nav-section-header";
 import { ReorderableList } from "./reorderable-list";
 import { readStorage, writeStorage } from "./reorderable-list-utils";
@@ -101,12 +101,13 @@ export function DashboardNav({ className }: { className?: string }) {
   const moreOpen = moreOpenChoice ?? (hydrated && readStorage(MORE_OPEN_KEY, false));
   const labelsOpen = labelsOpenChoice ?? (hydrated && readStorage(LABELS_OPEN_KEY, false));
   const [labelsSectionOpen, toggleLabelsSection] = useSectionOpen("mymailbox:nav:labels-section-open");
-  const { selectedMailbox } = useSelectedMailbox();
-  // Counts and labels follow the list scope (every mailbox by default); new labels go to the scoped mailbox,
-  // or to the selected one in the unified view.
+  const { selectedMailbox, mailboxes } = useSelectedMailbox();
+  // Counts and labels follow the list scope (every mailbox by default). A label belongs to one mailbox, so the
+  // unified view of several mailboxes lists none; new labels go to the scoped mailbox, or the only one.
   const scope = useListScope();
   const { counts } = useMessageCounts(scope.mailboxId, !scope.isLoading, scope.projectId);
   const { groups: labels } = useScopeLabels();
+  const showLabels = sidebarListsLabels(scope.mailboxId, mailboxes.length);
   const labelMailboxId = scope.mailboxId ?? selectedMailbox?.id;
   // The dialog is keyed by what it edits, so opening it again starts from that label's current values.
   const [dialog, setDialog] = useState<{ key: number; label: NavLabel | null } | null>(null);
@@ -199,7 +200,7 @@ export function DashboardNav({ className }: { className?: string }) {
       />
       {minimal && <hr className="mx-6 my-2 border-line" />}
       <ProjectsNav counts={counts} minimal={minimal} />
-      {!minimal && (
+      {!minimal && showLabels && (
         <NavSectionHeader label={t("navigation.labels")} open={labelsSectionOpen} onToggle={toggleLabelsSection}>
           {labelMailboxId && (
             <button
@@ -213,7 +214,7 @@ export function DashboardNav({ className }: { className?: string }) {
           )}
         </NavSectionHeader>
       )}
-      {labelMailboxId && dialog && (
+      {showLabels && labelMailboxId && dialog && (
         <LabelDialog
           key={dialog.key}
           open
@@ -222,12 +223,12 @@ export function DashboardNav({ className }: { className?: string }) {
           label={dialog.label}
         />
       )}
-      {!minimal && labelsSectionOpen && labels.length === 0 && (
+      {!minimal && showLabels && labelsSectionOpen && labels.length === 0 && (
         <div className="ml-3 py-1.5 pl-3 text-xs text-ink-muted">
           {t("navigation.noLabels")}
         </div>
       )}
-      {(minimal || labelsSectionOpen) && <ReorderableList
+      {showLabels && (minimal || labelsSectionOpen) && <ReorderableList
         storageKey="mymailbox:nav:layout:labels"
         enabled={!minimal}
         lists={[{
@@ -238,7 +239,7 @@ export function DashboardNav({ className }: { className?: string }) {
             const active = ordered.slice(MAX_VISIBLE_LABELS).find((id) => isActiveHref(`/labels/${id}`));
             return active ? [...first, active] : first;
           },
-          // In the unified view same-named labels of different mailboxes are one entry (`filter` joins their ids).
+          // One mailbox's labels (see `showLabels`), so each entry is one label and `filter` is its id.
           items: labels.map((label) => ({
             id: label.filter,
             node: (
@@ -274,7 +275,7 @@ export function DashboardNav({ className }: { className?: string }) {
           })),
         }]}
       />}
-      {labelsSectionOpen && labelsOverflow && <NavToggle expanded={labelsOpen} onClick={toggleLabels} />}
+      {showLabels && labelsSectionOpen && labelsOverflow && <NavToggle expanded={labelsOpen} onClick={toggleLabels} />}
     </SidebarScaffold>
   );
 }

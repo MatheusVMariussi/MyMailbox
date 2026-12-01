@@ -37,7 +37,7 @@ import { rememberOpenedUnreadMessage } from "./message-detail-navigation-utils";
 import { useConversationView } from "./use-conversation-view";
 import { OpenedIndicator } from "./message-open-status";
 import { MessageNotesPopover, NoteBadge } from "./message-notes-popover";
-import type { MessageFolderConfig, MessageFolderPageProps, MessageListRowProps, RowMessageAction } from "./types";
+import type { MessageFolderConfig, MessageFolderPageProps, MessageListRowProps, RowMessageAction, SelectedMessage } from "./types";
 import {
 	formatMessageListTimestamp,
 	getPageRange,
@@ -71,7 +71,7 @@ import { useScopeLabels } from "./use-scope-labels";
 import { ListEmptyState } from "./list-empty-state";
 import { useListKeyboard } from "./use-list-keyboard";
 import { toPathSegment } from "./reading-pane-utils";
-import { applyRowSelection, getSelectionRange, isRangeSelectEvent, toSelectedRow } from "./message-selection-utils";
+import { applyRowSelection, getSelectionRange, isRangeSelectEvent, reconcileSelection, toSelectedRow } from "./message-selection-utils";
 import { useHotkeys } from "@/components/shortcuts/use-hotkeys";
 import { useShortcutsActive } from "@/components/shortcuts/shortcuts-enabled-context";
 import { getUserTimeZone, zonedDateFields } from "@/lib/time/utils";
@@ -562,9 +562,7 @@ export function MessageFolderPage({
 	}, [selectedMessageId]);
 	const usesSharedListState = listState !== null;
 	const [internalOffset, setInternalOffset] = useState(0);
-	const [internalSelectedMessages, setInternalSelectedMessages] = useState<
-		Array<{ id: string; read: boolean }>
-	>([]);
+	const [internalSelectedMessages, setInternalSelectedMessages] = useState<SelectedMessage[]>([]);
 	const [internalUnreadOnly, setInternalUnreadOnly] = useState(false);
 	const [pendingBulkAction, setPendingBulkAction] = useState(false);
 	const [emptyingFolder, setEmptyingFolder] = useState(false);
@@ -600,7 +598,7 @@ export function MessageFolderPage({
 		projectId: scope.projectId,
 	}, !mailboxesLoading, config.labelId);
 	const { counts, isLoading: countsLoading } = useMessageCounts(scope.mailboxId, !mailboxesLoading, scope.projectId);
-	const { labelsById, groupOf } = useScopeLabels();
+	const { labelsById } = useScopeLabels();
 	const { projects } = useProjects();
 	const projectsById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
 	// In "All inboxes" a row says when it came from a connected account (Gmail).
@@ -646,18 +644,6 @@ export function MessageFolderPage({
 	// Beside the reading pane the selection bar lives in the pane and owns `l`/`v`; otherwise the list header does.
 	const paneBeside = compact && isDesktop;
 	useHotkeys(selectionShortcuts, { enabled: shortcutsEnabled && selectedIds.length > 0 && !paneBeside });
-	// How many selected rows carry each label (counted per same-named group, keyed by the group's first id, as
-	// the menus list them): "Label as" checks a label every selected row has.
-	const selectedLabelCounts = useMemo(() => {
-		const tally = new Map<string, number>();
-		for (const message of messages) {
-			if (!selectedIdSet.has(message.id)) continue;
-			const groupIds = new Set((message.labelIds ?? []).map((labelId) => groupOf.get(labelId)?.id ?? labelId));
-			for (const groupId of groupIds) tally.set(groupId, (tally.get(groupId) ?? 0) + 1);
-		}
-		return tally;
-	}, [groupOf, messages, selectedIdSet]);
-	const hasUnreadSelection = selectedMessages.some((message) => !message.read);
 	const allVisibleSelected = messages.length > 0 && messages.every((message) => selectedIdSet.has(message.id));
 	// In conversation view a row stands for every message of its thread in this
 	// folder, so actions and drags carry all of them.
@@ -701,12 +687,10 @@ export function MessageFolderPage({
 		});
 	}, [title, config.folder, config.labelId, isSearching, mailboxAddress, mailboxesLoading, titleTotal, titleUnread]);
 
+	// Rows that left the list leave the selection; the others follow the list (read state, labels).
 	useEffect(() => {
 		if (isLoading) return;
-		setSelectedMessages((current) => {
-			const remaining = current.filter((item) => messages.some((message) => message.id === item.id));
-			return remaining.length === current.length ? current : remaining;
-		});
+		setSelectedMessages((current) => reconcileSelection(current, messages));
 	}, [messages, isLoading, setSelectedMessages]);
 
 	useEffect(() => {
@@ -909,13 +893,11 @@ export function MessageFolderPage({
 					{!compact && refreshButton}
 					{selectedIds.length > 0 && !paneBeside ? (
 						<BulkMessageToolbar
-							selectedCount={selectedIds.length}
-							hasUnreadSelection={hasUnreadSelection}
+							selectedMessages={selectedMessages}
 							onAction={runSelectedActionReportingErrors}
 							onClearSelection={() => setSelectedMessages([])}
 							pending={pendingBulkAction}
 							folder={config.labelId ? undefined : config.folder}
-							selectedLabelCounts={selectedLabelCounts}
 							openMenu={labelMenuRequest}
 						/>
 					) : (

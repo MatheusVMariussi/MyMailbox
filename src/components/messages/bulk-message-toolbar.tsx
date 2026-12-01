@@ -1,13 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Archive, ArchiveRestore, ChevronDown, FolderInput, Inbox, Mail, MailOpen, MoreVertical, ShieldAlert, ShieldCheck, Tag, Trash2, Undo2, X } from "@/components/icons";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { LabelMenu } from "@/components/labels/label-menu";
 import { useLanguage } from "@/components/language-provider";
 import { Button } from "@/components/ui/button";
+import { countSelectedLabels, getSelectionMailboxIds } from "./message-selection-utils";
 import { useScopeLabels } from "./use-scope-labels";
 import { Tooltip } from "@/components/ui/tooltip";
+import { labelGroupsForMailboxes } from "@/lib/labels/group-utils";
 import { supportsPermanentDelete } from "@/lib/messages/permanent-delete-utils";
 import type { BulkMessageAction } from "@/app/api/messages/bulk/types";
 import type { BulkMessageToolbarProps } from "./types";
@@ -15,14 +17,12 @@ import type { BulkMessageToolbarProps } from "./types";
 const menuItemClass = "flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm text-neutral-700 outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-neutral-100";
 
 export function BulkMessageToolbar({
-	selectedCount,
-	hasUnreadSelection,
+	selectedMessages,
 	hideSelectedCount = false,
 	onAction,
 	onClearSelection,
 	pending,
 	folder,
-	selectedLabelCounts,
 	openMenu,
 }: BulkMessageToolbarProps) {
 	const { t } = useLanguage();
@@ -33,8 +33,19 @@ export function BulkMessageToolbar({
 		setHandledRequest(openMenu.key);
 		setMenu(openMenu.kind);
 	}
+	const selectedCount = selectedMessages.length;
+	const hasUnreadSelection = selectedMessages.some((message) => !message.read);
+	// A label belongs to one mailbox: the menus offer only the names every selected message's mailbox has, and
+	// the server applies, per message, the label of that name in the message's own mailbox.
+	const { labels: scopeLabels, labelsById } = useScopeLabels();
+	const mailboxIds = useMemo(() => getSelectionMailboxIds(selectedMessages), [selectedMessages]);
+	const labels = useMemo(() => labelGroupsForMailboxes(scopeLabels, mailboxIds), [scopeLabels, mailboxIds]);
+	const labelCounts = useMemo(() => countSelectedLabels(selectedMessages, labelsById), [selectedMessages, labelsById]);
+	const emptyText = mailboxIds.length > 1 ? t("labels.noneShared") : undefined;
+	// "Label as" checks a label every selected row has, and picking it then removes it.
 	const labelState = (labelId: string) => {
-		const count = selectedLabelCounts?.get(labelId) ?? 0;
+		const name = labels.find((label) => label.id === labelId)?.name;
+		const count = name ? labelCounts.get(name) ?? 0 : 0;
 		return count === 0 ? false : count >= selectedCount ? true : "indeterminate" as const;
 	};
 	// In archived, spam and trash the usual button would be a no-op, so it becomes the way back to the inbox.
@@ -55,9 +66,6 @@ export function BulkMessageToolbar({
 		{ value: "spam", label: t("navigation.spam"), Icon: ShieldAlert, hidden: folder === "spam" },
 		{ value: "trash", label: t("navigation.trash"), Icon: Trash2, hidden: folder === "trash" },
 	].filter((option) => !option.hidden);
-	// The listed mailboxes' labels; in the unified inbox same-named labels are one entry, and the server applies
-	// each message's own mailbox label of that name.
-	const { groups: labels } = useScopeLabels();
 	return (
 		<div className="flex min-w-0 items-center gap-2 text-neutral-600 w-full" data-bulk-toolbar="">
 			{!hideSelectedCount && (
@@ -107,6 +115,7 @@ export function BulkMessageToolbar({
 				onPick={(labelId, add) => onAction(add ? "label" : "unlabel", labelId)}
 				open={menu === "label"}
 				onOpenChange={(open) => setMenu(open ? "label" : null)}
+				emptyText={emptyText}
 				disabled={pending}
 				trigger={
 					<Button variant="ghost" size="sm" className="max-md:hidden gap-1.5 bg-white text-xs font-medium text-neutral-700" disabled={pending} aria-label={t("labels.labelAs")} data-bulk-label-as="">
@@ -122,6 +131,7 @@ export function BulkMessageToolbar({
 				onPick={(labelId) => onAction("move", labelId)}
 				open={menu === "move"}
 				onOpenChange={(open) => setMenu(open ? "move" : null)}
+				emptyText={emptyText}
 				disabled={pending}
 				before={moveOptions.map(({ value, label, Icon }) => (
 					<DropdownMenu.Item key={value} className={menuItemClass} onSelect={() => onAction(value as BulkMessageAction)}><Icon className="h-4 w-4" />{label}</DropdownMenu.Item>

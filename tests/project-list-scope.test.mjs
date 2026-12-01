@@ -95,6 +95,33 @@ test("same-named labels group into one filter, and a grouped view matches mail c
 	assert.equal(m.messageMatchesFolder({ status: "archived", starred: false, snoozedUntil: null, labelIds: ["l-c"] }, context.folder, context.labelId), false);
 });
 
+test("label menus offer a selection only the names every one of its mailboxes has, from those mailboxes", () => {
+	const labels = [
+		{ id: "g-aire", mailboxId: "mb-gmail", name: "AIRE", color: "#2563eb" },
+		{ id: "g-clients", mailboxId: "mb-gmail", name: "Clients", color: "#2563eb" },
+		{ id: "c-clients", mailboxId: "mb-commandix", name: "Clients", color: "#16a34a" },
+		{ id: "e-clients", mailboxId: "mb-eu", name: "Clients", color: "#dc2626" },
+		{ id: "e-travel", mailboxId: "mb-eu", name: "Travel", color: "#dc2626" },
+	];
+	const names = (groups) => groups.map((group) => [group.name, group.ids]);
+	// One mailbox: its own labels, never another mailbox's.
+	assert.deepEqual(names(m.labelGroupsForMailboxes(labels, ["mb-eu"])), [["Clients", ["e-clients"]], ["Travel", ["e-travel"]]]);
+	assert.deepEqual(m.labelGroupsForMailboxes(labels, ["mb-eu"])[0].id, "e-clients");
+	// Several mailboxes: only the names they all have, made of their labels alone.
+	assert.deepEqual(names(m.labelGroupsForMailboxes(labels, ["mb-commandix", "mb-eu"])), [["Clients", ["c-clients", "e-clients"]]]);
+	assert.deepEqual(names(m.labelGroupsForMailboxes(labels, ["mb-gmail", "mb-eu", "mb-gmail", null])), [["Clients", ["g-clients", "e-clients"]]]);
+	// A mailbox without labels leaves nothing in common; no mailbox, no label.
+	assert.deepEqual(m.labelGroupsForMailboxes(labels, ["mb-gmail", "mb-empty"]), []);
+	assert.deepEqual(m.labelGroupsForMailboxes(labels, []), []);
+});
+
+test("the sidebar lists labels for one mailbox, never for the unified view of several", () => {
+	assert.equal(m.sidebarListsLabels("mb-gmail", 3), true);
+	assert.equal(m.sidebarListsLabels(null, 3), false);
+	assert.equal(m.sidebarListsLabels(null, 1), true, "with a single mailbox the unified view is that mailbox");
+	assert.equal(m.sidebarListsLabels(null, 0), true);
+});
+
 test("changing the project filter keeps the open list and leaves a reader for its list", () => {
 	assert.equal(m.listRootFor("/sent"), "/sent");
 	assert.equal(m.listRootFor("/inbox/msg_123"), "/inbox");

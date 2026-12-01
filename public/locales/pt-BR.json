@@ -33,6 +33,7 @@
 	"labels.deleteFailed": "Não consegui excluir o marcador",
 	"labels.labelAs": "Marcar como",
 	"labels.none": "Nenhum marcador nesta caixa de correio",
+	"labels.noneShared": "Nenhum marcador em comum entre essas caixas",
 	"labels.chipsLabel": "Marcadores",
 	"navigation.color": "Cor",
 	"navigation.creating": "Criando...",

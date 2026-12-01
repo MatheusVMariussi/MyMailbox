@@ -187,7 +187,7 @@ Mail is organised with labels, Gmail-style. A label belongs to one mailbox, a me
 
 `GET /api/messages?labelId=` lists a label: every message with it, in any direction and status except Trash and Spam (send no `status` or `direction`). Every list row, the reader detail (`GET /api/messages/{id}`) and `GET /api/v1/messages` rows carry `labelIds` (oldest first); `folderId` is gone. `GET /api/messages/counts` returns `counts.labels`, `{ [labelId]: { total, unread } }` for what each label view lists, and `GET /api/messages/navigation` accepts `labelId` for reader prev/next.
 
-`labelId` may also be a comma-separated group of label ids (at most 100): the unified sidebar shows same-named labels of different mailboxes as one entry, and the list and navigation then match mail carrying any of them (the group is bound as one JSON parameter).
+`labelId` may also be a comma-separated group of label ids (at most 100), such as same-named labels of different mailboxes: the list and navigation then match mail carrying any of them (the group is bound as one JSON parameter).
 
 `POST /api/messages/actions` takes `action: "label"` or `"unlabel"` with a `labelId` to add or remove one label, and `action: "move"` to add a label and take the message out of the inbox (received mail, and mail in Trash or Spam, goes to Archive; sent mail stays sent). Drafts take no labels. A label belongs to one mailbox, so a message of another mailbox takes that mailbox's label of the same name instead, and is `skipped` with `not_applicable` when its mailbox has none. The response records carry `labels: { added, removed }` with the pairs that really changed, and the undo token reverts exactly those. `POST /api/messages/bulk` accepts the same three actions with `labelId`.
 

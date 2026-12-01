@@ -24,7 +24,6 @@ export function BulkMessageActionBar({
 	const { t } = useLanguage();
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const hasUnreadSelection = selectedMessages.some((message) => !message.read);
 	// With no message open, `l` and `v` open "Label as" and "Move to" for the selection (the reader owns them otherwise).
 	const shortcutsActive = useShortcutsActive();
 	const [menuRequest, setMenuRequest] = useState<{ kind: "label" | "move"; key: number } | null>(null);
@@ -63,8 +62,7 @@ export function BulkMessageActionBar({
 		>
 			<div className="min-w-0 overflow-x-auto">
 				<BulkMessageToolbar
-					selectedCount={selectedMessages.length}
-					hasUnreadSelection={hasUnreadSelection}
+					selectedMessages={selectedMessages}
 					onAction={runAction}
 					onClearSelection={onClearSelection}
 					pending={pending}

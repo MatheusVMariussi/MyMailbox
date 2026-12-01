@@ -1,7 +1,7 @@
 "use client";
 
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Archive, ArchiveRestore, Check, CheckSquare2, ChevronLeft, ChevronRight, Clock, FolderInput, Inbox, Mail, MailOpen, ShieldAlert, ShieldCheck, Star, Tag, Trash2, Undo2, X } from "@/components/icons";
 import type { LucideIcon } from "@/components/icons";
@@ -9,6 +9,7 @@ import { useLanguage } from "@/components/language-provider";
 import { Button } from "@/components/ui/button";
 import { alertDialog, confirmDestructive } from "@/components/ui/confirm-dialog";
 import { getUserTimeZone } from "@/lib/time/utils";
+import { labelGroupsForMailboxes } from "@/lib/labels/group-utils";
 import { getPermanentDeleteConfirmText } from "@/lib/messages/permanent-delete-utils";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { cn } from "@/lib/utils";
@@ -42,7 +43,9 @@ const MOVE_FOLDERS: Record<RowSheetMoveFolder, { labelKey: TranslationKey; icon:
 /** Phone long-press menu for one list row: the quick actions up top, everything else below, label and snooze pickers as pages. */
 export function MessageRowActionSheet({ open, onOpenChange, message, party, onAction, onToggleStar, onSelect, onSnoozeChange, promotionTarget, onPromotionMove }: MessageRowActionSheetProps) {
 	const { t } = useLanguage();
-	const { groups: labels, groupOf } = useScopeLabels();
+	// A label belongs to one mailbox: the sheet offers the labels of this message's own mailbox.
+	const { labels: scopeLabels } = useScopeLabels();
+	const labels = useMemo(() => labelGroupsForMailboxes(scopeLabels, [message.mailboxId]), [scopeLabels, message.mailboxId]);
 	const [page, setPage] = useState<Page>("root");
 	const [customSnooze, setCustomSnooze] = useState("");
 	const pageRefs = useRef<Record<Page, HTMLDivElement | null>>({ root: null, snooze: null, label: null, move: null });
@@ -50,7 +53,7 @@ export function MessageRowActionSheet({ open, onOpenChange, message, party, onAc
 	const snoozed = isMessageSnoozed(message.snoozedUntil);
 	const actions = getRowSheetActions({ status: message.status, direction: message.direction, snoozed });
 	const primary = actions.primaryMove ? PRIMARY_MOVES[actions.primaryMove] : null;
-	const labelGroupIds = new Set((message.labelIds ?? []).map((labelId) => groupOf.get(labelId)?.id ?? labelId));
+	const appliedLabelIds = new Set(message.labelIds ?? []);
 
 	// Every opening starts on the first page.
 	const [wasOpen, setWasOpen] = useState(open);
@@ -205,7 +208,7 @@ export function MessageRowActionSheet({ open, onOpenChange, message, party, onAc
 							<div ref={(node) => { pageRefs.current.label = node; }} className={pageClass} inert={page !== "label"}>
 								<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
 									{labels.map((label) => {
-										const applied = labelGroupIds.has(label.id);
+										const applied = appliedLabelIds.has(label.id);
 										return (
 											<button
 												key={label.id}

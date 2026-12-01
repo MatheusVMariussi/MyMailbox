@@ -108,21 +108,22 @@ export type MessageListVisibility = {
 };
 
 export type BulkMessageToolbarProps = {
-	selectedCount: number;
-	hasUnreadSelection: boolean;
+	/** The selected rows: their count, read state, mailboxes (which labels the menus offer) and labels (check marks). */
+	selectedMessages: readonly SelectedMessage[];
 	hideSelectedCount?: boolean;
 	onAction: (action: BulkMessageAction, labelId?: string) => void;
 	onClearSelection: () => void;
 	pending: boolean;
-	/** How many selected rows carry each label, for the "Label as" check marks. */
-	selectedLabelCounts?: ReadonlyMap<string, number>;
 	/** Which menu a keyboard shortcut asked to open (`l` or `v`); bumping `key` reopens it. */
 	openMenu?: { kind: "label" | "move"; key: number } | null;
 	/** Folder being listed; archived, spam and trash offer a way back instead of the same move. */
 	folder?: MessageFolder;
 };
 
-export type SelectedMessage = Pick<Message, "id" | "read">;
+export type SelectedMessage = Pick<Message, "id" | "read" | "mailboxId"> & {
+	/** The row's labels as the list last showed them, for the "Label as" check marks. */
+	labelIds: readonly string[];
+};
 
 export type MessageListStateControl = {
 	selectedMessages: SelectedMessage[];

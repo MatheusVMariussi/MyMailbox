@@ -33,6 +33,7 @@
 	"labels.deleteFailed": "Could not delete the label",
 	"labels.labelAs": "Label as",
 	"labels.none": "No labels in this mailbox",
+	"labels.noneShared": "No label in common across these inboxes",
 	"labels.chipsLabel": "Labels",
 	"navigation.color": "Color",
 	"navigation.creating": "Creating...",

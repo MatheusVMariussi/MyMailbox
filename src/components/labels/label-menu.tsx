@@ -23,11 +23,13 @@ type Props = {
 	onOpenChange?: (open: boolean) => void;
 	/** Items shown above the labels, such as the system folders of "Move to". */
 	before?: ReactNode;
+	/** Why no label is offered, instead of "No labels in this mailbox" (and, in "Move to", below the folders). */
+	emptyText?: string;
 	disabled?: boolean;
 };
 
 /** The "Label as" and "Move to" dropdowns shared by the list toolbar and the reader. */
-export function LabelMenu({ mode, labels, labelState, onPick, trigger, open, onOpenChange, before, disabled }: Props) {
+export function LabelMenu({ mode, labels, labelState, onPick, trigger, open, onOpenChange, before, emptyText, disabled }: Props) {
 	const { t } = useLanguage();
 	return (
 		<DropdownMenu.Root open={open} onOpenChange={onOpenChange}>
@@ -42,8 +44,14 @@ export function LabelMenu({ mode, labels, labelState, onPick, trigger, open, onO
 							<DropdownMenu.Label className={labelMenuLabelClass}>{t("navigation.labels")}</DropdownMenu.Label>
 						</>
 					)}
+					{mode === "move" && before && labels.length === 0 && emptyText && (
+						<>
+							<DropdownMenu.Separator className="my-1 h-px bg-neutral-100" />
+							<DropdownMenu.Item disabled className={labelMenuItemClass}>{emptyText}</DropdownMenu.Item>
+						</>
+					)}
 					{labels.length === 0 && !before && (
-						<DropdownMenu.Item disabled className={labelMenuItemClass}>{t("labels.none")}</DropdownMenu.Item>
+						<DropdownMenu.Item disabled className={labelMenuItemClass}>{emptyText ?? t("labels.none")}</DropdownMenu.Item>
 					)}
 					{labels.map((label) => {
 						const state = mode === "label" ? labelState?.(label.id) ?? false : false;
