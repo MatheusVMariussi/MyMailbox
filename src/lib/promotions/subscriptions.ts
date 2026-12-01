@@ -1,4 +1,5 @@
 import { and, asc, count, countDistinct, desc, eq, gte, inArray, isNotNull, max, sql } from "drizzle-orm";
+import type { CategoryOverride } from "@/lib/promotions/classify-utils";
 import type { getDb } from "@/db";
 import { mailboxSenderPreferences, messages } from "@/db/schema";
 import { newId } from "@/lib/ids";
@@ -18,7 +19,7 @@ export type SubscriptionRow = {
 	readRate: number;
 	latestMessageId: string | null;
 	canUnsubscribe: boolean;
-	categoryOverride: "inbox" | "promotions" | null;
+	categoryOverride: CategoryOverride | null;
 	unsubscribedAt: Date | null;
 	stillSending: boolean;
 };
@@ -93,7 +94,7 @@ export async function listSubscriptions(db: Db, input: { mailboxId: string; offs
 
 /** Overrides and unsubscribe records for one page: mailbox plus at most 50 addresses is 51 binds. */
 async function loadPreferences(db: Db, mailboxId: string, addresses: string[]) {
-	type Preference = { senderAddress: string; categoryOverride: "inbox" | "promotions" | null; unsubscribedAt: Date | null };
+	type Preference = { senderAddress: string; categoryOverride: CategoryOverride | null; unsubscribedAt: Date | null };
 	const rows = await db.select({
 		senderAddress: mailboxSenderPreferences.senderAddress,
 		categoryOverride: mailboxSenderPreferences.categoryOverride,

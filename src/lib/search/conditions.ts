@@ -114,10 +114,10 @@ function compileLeaf(node: SearchNode, context: SearchCompileContext): Part {
 				? { sql: eq(messages.deliveredTo, node.value), params: 1 }
 				: { sql: sql`instr(${messages.deliveredTo}, ${node.value}) > 0`, params: 1 };
 		case "category":
-			// `primary` is anything but promotions, null included.
-			return node.value === "promotions"
-				? { sql: sql`${messages.category} = 'promotions'`, params: 0 }
-				: { sql: sql`(${messages.category} = 'promotions') IS NOT TRUE`, params: 0 };
+			// `primary` is anything but a category, null included.
+			if (node.value === "promotions") return { sql: sql`${messages.category} = 'promotions'`, params: 0 };
+			if (node.value === "transactions") return { sql: sql`${messages.category} = 'transactions'`, params: 0 };
+			return { sql: sql`(${messages.category} IN ('promotions', 'transactions')) IS NOT TRUE`, params: 0 };
 		case "date":
 			return { sql: node.bound === "after" ? gte(messages.createdAt, node.at) : lt(messages.createdAt, node.at), params: 1 };
 		case "age": {

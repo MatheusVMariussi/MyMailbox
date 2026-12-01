@@ -1,3 +1,4 @@
+import type { MoveTarget } from "@/lib/promotions/move-utils";
 import type { TranslationKey } from "@/lib/i18n/types";
 import type { LucideIcon } from "@/components/icons";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
@@ -70,8 +71,9 @@ export type MessageRowActionSheetProps = {
 	/** Check the row, entering selection mode. */
 	onSelect: () => void;
 	onSnoozeChange?: (messageId: string, snoozed: boolean) => void;
-	promotionTarget?: "promotions" | "inbox";
-	onPromotionMove?: () => void;
+	/** Where "Move to ..." can send this message (General, Promotions, Transactions); undefined or empty hides it. */
+	categoryTargets?: MoveTarget[];
+	onCategoryMove?: (target: MoveTarget) => void;
 };
 
 export type MessageListRowActionsProps = {
@@ -85,9 +87,9 @@ export type MessageListRowActionsProps = {
 	/** The row holds the open message, so its rail uses the active-row surface. */
 	active?: boolean;
 	onSnoozeChange?: (messageId: string, snoozed: boolean) => void;
-	/** Where "Move to ..." would send this message; undefined hides the action (Promotions off, no full access, wrong folder). */
-	promotionTarget?: "promotions" | "inbox";
-	onPromotionMove?: () => void;
+	/** Where "Move to ..." can send this message; undefined or empty hides the action (categories off, no full access, wrong folder). */
+	categoryTargets?: MoveTarget[];
+	onCategoryMove?: (target: MoveTarget) => void;
 };
 
 export type MessageFolderPageProps = {

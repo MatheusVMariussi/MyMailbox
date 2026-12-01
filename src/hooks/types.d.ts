@@ -1,6 +1,6 @@
 export type MessageStatus = "received" | "sent" | "draft" | "queued" | "failed" | "archived" | "trash" | "spam";
 
-export type MessageFolder = "inbox" | "promotions" | "starred" | "snoozed" | "sent" | "scheduled" | "drafts" | "archived" | "trash" | "spam";
+export type MessageFolder = "inbox" | "promotions" | "transactions" | "starred" | "snoozed" | "sent" | "scheduled" | "drafts" | "archived" | "trash" | "spam";
 
 export type MessageDirection = "inbound" | "outbound";
 
@@ -134,4 +134,5 @@ export type MessageCounts = {
 export type MessageCountsDelta = {
 	inboxUnreadDelta?: number;
 	promotionsUnreadDelta?: number;
+	transactionsUnreadDelta?: number;
 };

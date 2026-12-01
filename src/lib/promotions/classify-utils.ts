@@ -12,6 +12,12 @@ export function toSenderAddress(from: string): string | null {
 
 /** What `messages.category` can say besides "not classified" (null) and the manual "not a category" marker (`primary`). */
 export type MessageCategory = "promotions" | "transactions";
+/** Every category, in tab order (after the general inbox). */
+export const MESSAGE_CATEGORIES: readonly MessageCategory[] = ["promotions", "transactions"];
+export function isMessageCategory(value: unknown): value is MessageCategory {
+	return value === "promotions" || value === "transactions";
+}
+
 /** A per-sender choice: always the inbox, or always one category. */
 export type CategoryOverride = "inbox" | MessageCategory;
 

@@ -15,8 +15,8 @@ type NewMessageNotificationInput = {
 /**
  * The realtime and push payload for a stored inbound message. The contact row
  * may carry the first name ever learned for a shared address, so the label is
- * resolved from this message's own From header first. Only Promotions travel with it: the windows use the
- * category for the Promotions unread count, and a transaction is announced like any inbox mail.
+ * resolved from this message's own From header first. The category travels with it, so the windows can raise
+ * the unread count of its tab.
  */
 export function buildNewMessageNotification(input: NewMessageNotificationInput): NewMessageNotification {
 	return {
@@ -26,6 +26,6 @@ export function buildNewMessageNotification(input: NewMessageNotificationInput):
 		from: input.fromAddr,
 		fromName: getPartyDisplayName(input.fromAddr, input.contact),
 		subject: input.subject,
-		...(input.category === "promotions" ? { category: "promotions" as const } : {}),
+		...(input.category ? { category: input.category } : {}),
 	};
 }

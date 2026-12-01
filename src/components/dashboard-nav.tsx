@@ -4,25 +4,10 @@ import { useLanguage } from "./language-provider";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
-import {
-  Archive,
-  BellOff,
-  CalendarClock,
-  Clock,
-  FileText,
-  Inbox,
-  MailPlus,
-  MoreVertical,
-  Plus,
-  Send,
-  ShieldAlert,
-  Star,
-  Tag,
-  Trash2,
-} from "@/components/icons";
+import { Archive, BellOff, CalendarClock, Clock, FileText, Inbox, MailPlus, MoreVertical, Plus, Send, ShieldAlert, Star, Tag, Trash2, Receipt } from "@/components/icons";
 import { useSelectedMailbox } from "@/components/mailbox-provider";
 import { useMessageCounts } from "@/hooks/use-message-counts";
-import { hasActivePromotions } from "@/lib/promotions/ui-utils";
+import { hasActivePromotions, showsCategoryNav } from "@/lib/promotions/ui-utils";
 import { NavItem } from "./components-nav";
 import type { NavLink } from "./components-nav-types";
 import type { NavLabel } from "./dashboard-nav-types";
@@ -49,6 +34,7 @@ const links = [
   { href: "/compose", labelKey: "navigation.compose", icon: MailPlus, primary: true },
   { href: "/inbox", labelKey: "navigation.inbox", icon: Inbox, preloadMessages: true },
   { href: "/promotions", labelKey: "navigation.promotions", icon: Tag, preloadMessages: true },
+  { href: "/transactions", labelKey: "navigation.transactions", icon: Receipt, preloadMessages: true },
   { href: "/starred", labelKey: "navigation.starred", icon: Star, preloadMessages: true },
   { href: "/snoozed", labelKey: "navigation.snoozed", icon: Clock, preloadMessages: true },
   { href: "/sent", labelKey: "navigation.sent", icon: Send, preloadMessages: true },
@@ -112,13 +98,18 @@ export function DashboardNav({ className }: { className?: string }) {
   // The dialog is keyed by what it edits, so opening it again starts from that label's current values.
   const [dialog, setDialog] = useState<{ key: number; label: NavLabel | null } | null>(null);
   const promotionsOn = hasActivePromotions(counts.promotionModes);
-  const linksWithCounts: NavLink[] = links.filter((link) => (link.href !== "/scheduled" || counts.folders.scheduled.total > 0) && (link.href !== "/promotions" || promotionsOn) && (link.href !== "/subscriptions" || promotionsOn)).map(({ labelKey, ...rest }): NavLink => {
+  // With the General · Promotions · Transactions tabs on screen, the category views leave the sidebar.
+  const categoryNav = showsCategoryNav(counts.promotionModes, scope.mailboxId ?? null);
+  const linksWithCounts: NavLink[] = links.filter((link) => (link.href !== "/scheduled" || counts.folders.scheduled.total > 0) && ((link.href !== "/promotions" && link.href !== "/transactions") || categoryNav) && (link.href !== "/subscriptions" || promotionsOn)).map(({ labelKey, ...rest }): NavLink => {
     const link = { ...rest, label: t(labelKey) };
     if (link.href === "/inbox") {
       return { ...link, count: getFolderNavCount("inbox", counts.folders) };
     }
     if (link.href === "/promotions") {
       return { ...link, count: getFolderNavCount("promotions", counts.folders) };
+    }
+    if (link.href === "/transactions") {
+      return { ...link, count: getFolderNavCount("transactions", counts.folders) };
     }
     if (link.href === "/starred") {
       return { ...link, count: getFolderNavCount("starred", counts.folders) };

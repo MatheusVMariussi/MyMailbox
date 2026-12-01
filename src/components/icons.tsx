@@ -116,6 +116,7 @@ import {
 	StarIcon as HugeStarIcon,
 	StrikethroughIcon as HugeStrikethroughIcon,
 	TagIcon as HugeTagIcon,
+	Invoice01Icon as HugeInvoiceIcon,
 	TextAlignJustifyIcon as HugeTextAlignJustifyIcon,
 	TextAlignLeftIcon as HugeTextAlignLeftIcon,
 	TriangleAlertIcon as HugeTriangleAlertIcon,
@@ -288,6 +289,7 @@ export const Sparkles = createIcon(HugeSparklesIcon, "Sparkles");
 export const Star = createIcon(HugeStarIcon, "Star");
 export const Strikethrough = createIcon(HugeStrikethroughIcon, "Strikethrough");
 export const Tag = createIcon(HugeTagIcon, "Tag");
+export const Receipt = createIcon(HugeInvoiceIcon, "Receipt");
 export const TextAlignJustify = createIcon(HugeTextAlignJustifyIcon, "TextAlignJustify");
 export const Trash2 = createIcon(HugeDelete02Icon, "Trash2");
 export const Underline = createIcon(HugeUnderlineIcon, "Underline");

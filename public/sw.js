@@ -27,7 +27,7 @@ let newestBuild = null;
 // A message URL (/inbox/<id>) is not a shell and always goes to the network.
 // `npm run dev` serves changing HTML and modules from localhost; caching them there would hide edits.
 const CACHES_APP = !["localhost", "127.0.0.1", "[::1]"].includes(self.location.hostname);
-const SHELL_PATH = /^\/(?:inbox|starred|snoozed|sent|drafts|scheduled|archived|spam|trash|promotions|subscriptions|contacts|calendar)\/?$|^\/labels\/[^/]+\/?$/;
+const SHELL_PATH = /^\/(?:inbox|starred|snoozed|sent|drafts|scheduled|archived|spam|trash|promotions|transactions|subscriptions|contacts|calendar)\/?$|^\/labels\/[^/]+\/?$/;
 
 self.addEventListener("install", (event) => {
 	console.log("[sw] installed, activating immediately");

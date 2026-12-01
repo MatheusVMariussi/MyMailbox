@@ -32,6 +32,23 @@ await build({
 });
 const u = await import(pathToFileURL(join(temp, "entry.mjs")).href);
 
+test("the category tabs show when the mailbox on screen, or any of the unified view, separates its categories", () => {
+	assert.equal(u.hasCategoryTabs(undefined, null), false);
+	assert.equal(u.hasCategoryTabs({ a: "show" }, null), false);
+	assert.equal(u.hasCategoryTabs({ a: "show", b: "separate" }, null), true);
+	assert.equal(u.hasCategoryTabs({ a: "show", b: "separate" }, "a"), false);
+	assert.equal(u.hasCategoryTabs({ a: "show", b: "separate" }, "b"), true);
+	assert.equal(u.hasCategoryTabs({ b: "separate" }, "c"), false);
+});
+
+test("the sidebar lists the category views only when no tab strip shows them", () => {
+	assert.equal(u.showsCategoryNav({ a: "show" }, null), true);
+	assert.equal(u.showsCategoryNav({ a: "separate" }, null), false);
+	assert.equal(u.showsCategoryNav({ a: "show", b: "separate" }, "a"), true);
+	assert.equal(u.showsCategoryNav({}, null), false);
+	assert.equal(u.showsCategoryNav(undefined, null), false);
+});
+
 test("the nav entry shows only when some mailbox has Promotions on", () => {
 	assert.equal(u.hasActivePromotions(undefined), false);
 	assert.equal(u.hasActivePromotions({}), false);
@@ -108,6 +125,11 @@ test("unread flips move the counts of the folders the row is listed in", () => {
 	assert.deepEqual(u.unreadDeltas({ folder: "inbox", mode: "show", category: "promotions" }, -1), { inboxUnreadDelta: -1, promotionsUnreadDelta: -1 });
 	assert.deepEqual(u.unreadDeltas({ folder: "inbox", mode: "show", category: "primary" }, 1), { inboxUnreadDelta: 1 });
 	assert.deepEqual(u.unreadDeltas({ folder: "promotions", mode: "show", category: "promotions" }, -1), { promotionsUnreadDelta: -1, inboxUnreadDelta: -1 });
+	assert.deepEqual(u.unreadDeltas({ folder: "inbox", mode: "show", category: "transactions" }, 1), { inboxUnreadDelta: 1, transactionsUnreadDelta: 1 });
+	assert.deepEqual(u.unreadDeltas({ folder: "transactions", mode: "separate", category: "transactions" }, -1), { transactionsUnreadDelta: -1 });
+	assert.deepEqual(u.unreadDeltas({ folder: "transactions", mode: "show", category: "transactions" }, 1), { transactionsUnreadDelta: 1, inboxUnreadDelta: 1 });
+	assert.deepEqual(u.mergeUnreadDeltas({ transactionsUnreadDelta: 1 }, { transactionsUnreadDelta: 2, inboxUnreadDelta: 1 }), { inboxUnreadDelta: 1, transactionsUnreadDelta: 3 });
+	assert.deepEqual(u.negateUnreadDeltas({ transactionsUnreadDelta: 2 }), { transactionsUnreadDelta: -2 });
 	assert.deepEqual(u.unreadDeltas({ folder: "promotions", mode: "separate", category: "promotions" }, -2), { promotionsUnreadDelta: -2 });
 	assert.equal(u.unreadDeltas({ folder: "promotions", mode: "off" }, -1), null);
 	assert.equal(u.unreadDeltas({ folder: "inbox", labelId: "f1" }, -1), null);

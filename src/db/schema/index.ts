@@ -971,7 +971,7 @@ export const mailboxSenderPreferences = sqliteTable(
 		id: text("id").primaryKey(),
 		mailboxId: text("mailbox_id").notNull().references(() => mailboxes.id, { onDelete: "cascade" }),
 		senderAddress: text("sender_address").notNull(),
-		categoryOverride: text("category_override", { enum: ["inbox", "promotions"] }),
+		categoryOverride: text("category_override", { enum: ["inbox", "promotions", "transactions"] }),
 		unsubscribedAt: timestamp("unsubscribed_at"),
 		updatedByUserId: text("updated_by_user_id").references((): AnySQLiteColumn => users.id, { onDelete: "set null" }),
 		updatedAt: timestamp("updated_at").notNull().$defaultFn(() => new Date()),

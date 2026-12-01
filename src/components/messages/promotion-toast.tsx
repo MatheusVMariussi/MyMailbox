@@ -1,5 +1,7 @@
 "use client";
 
+import type { TranslationKey } from "@/lib/i18n/types";
+import type { MoveTarget } from "@/lib/promotions/move-utils";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Loader2 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
@@ -24,6 +26,12 @@ function focusMainSurface() {
 }
 
 /** The result of "Move to Promotions / Inbox", with an optional "Always for <sender>" follow-up. */
+
+const ALWAYS_LABEL: Record<MoveTarget, TranslationKey> = {
+	inbox: "promotions.always.labelInbox",
+	promotions: "promotions.always.labelPromotions",
+	transactions: "promotions.always.labelTransactions",
+};
 export function PromotionToast() {
 	const { t } = useLanguage();
 	const toast = useSyncExternalStore(subscribePromotionToast, getPromotionToast, () => null);
@@ -85,7 +93,7 @@ function ToastBody({ toast, text }: { toast: PromotionToastEntry; text: string }
 			}}
 			className={cn(
 				"fixed z-30 flex w-[calc(100vw-3rem)] items-start gap-3 rounded-xl px-3 py-2.5 text-sm font-medium shadow-lg ring-1 ring-black/10 backdrop-blur-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/80",
-				"inset-x-6 bottom-[max(5rem,calc(var(--safe-area-bottom)+4.5rem))]",
+				"inset-x-6 bottom-[calc(max(5rem,calc(var(--safe-area-bottom)+4.5rem))+var(--bottom-bar-height,0px))]",
 				"md:bottom-6 md:w-[min(26rem,calc(100vw-var(--sidebar-width,260px)-3rem))] md:[inset-inline-end:auto] md:[inset-inline-start:calc(var(--sidebar-width,260px)+1.5rem)]",
 				// neutral-900 and amber-800 swap lightness between themes, so the text follows them; red-700 stays saturated.
 				toast.tone === "error" ? "bg-red-700 text-white" : toast.tone === "warn" ? "bg-amber-800 text-neutral-50" : "bg-neutral-900/95 text-neutral-50",
@@ -96,7 +104,7 @@ function ToastBody({ toast, text }: { toast: PromotionToastEntry; text: string }
 				<button
 					type="button"
 					aria-disabled={always.working || undefined}
-					aria-label={t(always.target === "inbox" ? "promotions.always.labelInbox" : "promotions.always.labelPromotions", { sender: always.senderAddress })}
+					aria-label={t(ALWAYS_LABEL[always.target], { sender: always.senderAddress })}
 					onClick={() => { if (!always.working) void applyAlwaysForSender(toast.id, always); }}
 					className={cn(buttonClass, always.working && "cursor-wait opacity-70")}
 				>

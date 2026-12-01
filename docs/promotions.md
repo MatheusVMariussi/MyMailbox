@@ -1,16 +1,18 @@
-# Promotions and Subscriptions
+# Categories (Promotions, Transactions) and Subscriptions
 
-MyMailbox can set bulk marketing mail apart from person-to-person mail. It is off for every mailbox until you turn it on, and when it is off nothing about that mailbox changes.
+MyMailbox can set two kinds of machine mail apart from person-to-person mail: **Promotions** (bulk marketing) and **Transactions** (orders, payments and deliveries; sign-in codes, security alerts and account notices stay in the main inbox on purpose). It is off for every mailbox until you turn it on, and when it is off nothing about that mailbox changes.
 
 ## Turning it on
 
-**Settings → Inbox → Promotions** has one choice per mailbox you fully manage:
+**Settings → Inbox → Categories** has one choice per mailbox you fully manage:
 
-| Mode | Inbox | Promotions page | Push and browser notifications for a promotion |
+| Mode | Inbox | Promotions and Transactions | Notifications |
 | --- | --- | --- | --- |
 | Off (default) | Unchanged | Hidden | Unchanged |
-| Show Promotions | Unchanged, promotions carry a "Promotion" chip | Shown | Unchanged |
-| Move promotions out of Inbox | Promotions hidden | Shown, with an unread count | Not sent (open windows still refresh) |
+| Label in Inbox | Unchanged, each message carries a "Promotion" or "Transaction" chip | Their own lists in the sidebar | Unchanged |
+| Separate into tabs | The Inbox becomes the **General** tab; both categories leave it and its unread count | Tabs **General · Promotions · Transactions** above the list (a bottom bar on phones), each with its unread count | Promotions are not announced (open windows still refresh); transactions are |
+
+In **All inboxes** the tabs show as soon as one mailbox separates its categories; the General tab hides only that mailbox's categories. Shortcuts: `g p` opens Promotions, `g r` Transactions.
 
 People with read-only or send-only access to a shared mailbox see its mode but cannot change it, and cannot move, override or trash mail.
 
@@ -18,11 +20,18 @@ Turning a mailbox on for the first time sorts the last 90 days of mail in the ba
 
 ## How mail is classified
 
-Each new message is classified once when it arrives, from its headers: `List-Unsubscribe`, `List-Id`, `Precedence`, `Feedback-ID` and known sending-service fingerprints (see `src/lib/email/bulk-mail.ts`). Discussion lists and receipts are not promotions, and neither is mail from people you have written to. Your own choices always win over headers.
+Each new message is classified once when it arrives. The first rule that answers wins:
 
-- **Move to Promotions / Move to Inbox** on a message sets that message. A toast then offers **Always for <sender>**. Moving to Inbox is remembered, so the background sorting never moves that message back.
+1. Your choice for the sender (**Always for <sender>**, or Subscriptions).
+2. Mail from people you have written to stays in the inbox.
+3. **Transactions**: order, invoice or delivery markup that stores embed for mail clients (schema.org `Order`, `Invoice`, `ParcelDelivery`), or a subject about an order, a payment or a delivery, in Portuguese or English (see `src/lib/email/transactional-mail.ts`). A subject that reads like an offer (a percentage, a coupon, a discount, an abandoned cart) is never a transaction.
+4. **Promotions**: the headers `List-Unsubscribe`, `List-Id`, `Precedence`, `Feedback-ID` and known sending-service fingerprints (see `src/lib/email/bulk-mail.ts`). Discussion lists are not promotions.
+
+For a connected Gmail account, steps 1 and 3 apply, then Gmail's own Promotions label.
+
+- **Move to Inbox / Promotions / Transactions** on a message sets that message. A toast then offers **Always for <sender>**. Moving to Inbox is remembered, so the background sorting never moves that message back.
 - A sender choice re-files that sender's received, unfiled mail from the **last 90 days, at most 500 messages per request**. The result says how many moved and how many were left unchanged (older than 90 days, or beyond the 500 limit). Choosing again continues.
-- Search: `category:promotions`, `category:primary`.
+- Search: `category:promotions`, `category:transactions` (or `transacoes`), `category:primary` (or `geral`: no category).
 - Webhooks: `message.inbound` gains a `category` field (`"promotions"`, `"transactions"` for orders, payments and deliveries, or `null`).
 - JMAP: promotions carry the read-only keyword `$promotion`, which can be filtered with `hasKeyword` and `notKeyword`, in mailboxes where Promotions is on; with it off, JMAP is exactly as it was. The JMAP Inbox always contains promotions, whatever the mode.
 

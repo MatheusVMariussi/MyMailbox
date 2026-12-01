@@ -15,7 +15,7 @@ await build({
 			export { applyMigrations } from "./tests/helpers/migrate.ts";
 			export { getDb } from "./src/db/index.ts";
 			export { messages } from "./src/db/schema/index.ts";
-			export { loadPromotionModes, inboxVisibleCondition } from "./src/lib/promotions/settings.ts";
+			export { loadPromotionModes, inboxVisibleCondition, categoryVisibleCondition, categoryScopeCondition } from "./src/lib/promotions/settings.ts";
 		`,
 		resolveDir: root,
 		sourcefile: "promotions-list-entry.ts",
@@ -45,7 +45,10 @@ async function fixture(t) {
 			('a-promo', 'u', 'a', 'inbound', 'x@x.test', 'a@one.test', 'received', 'promotions', 1),
 			('a-plain', 'u', 'a', 'inbound', 'y@x.test', 'a@one.test', 'received', NULL, 2),
 			('b-promo', 'u', 'b', 'inbound', 'x@x.test', 'b@one.test', 'received', 'promotions', 3),
-			('c-promo', 'u', 'c', 'inbound', 'x@x.test', 'c@one.test', 'received', 'promotions', 4);
+			('c-promo', 'u', 'c', 'inbound', 'x@x.test', 'c@one.test', 'received', 'promotions', 4),
+			('a-trans', 'u', 'a', 'inbound', 'shop@x.test', 'a@one.test', 'received', 'transactions', 5),
+			('b-trans', 'u', 'b', 'inbound', 'shop@x.test', 'b@one.test', 'received', 'transactions', 6),
+			('a-primary', 'u', 'a', 'inbound', 'z@x.test', 'a@one.test', 'received', 'primary', 7);
 	`);
 	const env = { DB: database };
 	globalThis.__testEnv = env;
@@ -60,14 +63,26 @@ test("loadPromotionModes returns only mailboxes with a row; a missing row is off
 	assert.equal((await m.loadPromotionModes(db, [])).size, 0);
 });
 
-test("the Inbox hides promotions only in separate mailboxes", async (t) => {
+test("the Inbox hides promotions and transactions only in separate mailboxes; a manual primary stays", async (t) => {
 	const db = await fixture(t);
 	const ids = async (condition) => (await db.select({ id: m.messages.id }).from(m.messages).where(condition)).map((row) => row.id).sort();
 	assert.equal(m.inboxVisibleCondition([], ["a", "b", "c"]), undefined);
-	assert.deepEqual(await ids(m.inboxVisibleCondition(["a"], ["b", "c"])), ["a-plain", "b-promo", "c-promo"]);
+	assert.deepEqual(await ids(m.inboxVisibleCondition(["a"], ["b", "c"])), ["a-plain", "a-primary", "b-promo", "b-trans", "c-promo"]);
 	// Same answer when the larger list is the separate one (binds the others instead).
-	assert.deepEqual(await ids(m.inboxVisibleCondition(["a", "b"], ["c"])), ["a-plain", "c-promo"]);
-	assert.deepEqual(await ids(m.inboxVisibleCondition(["a", "b", "c"], [])), ["a-plain"]);
+	assert.deepEqual(await ids(m.inboxVisibleCondition(["a", "b"], ["c"])), ["a-plain", "a-primary", "c-promo"]);
+	assert.deepEqual(await ids(m.inboxVisibleCondition(["a", "b", "c"], [])), ["a-plain", "a-primary"]);
+});
+
+test("each category view lists its own rows of the mailboxes whose mode is not off", async (t) => {
+	const db = await fixture(t);
+	const ids = async (condition) => (await db.select({ id: m.messages.id }).from(m.messages).where(condition)).map((row) => row.id).sort();
+	assert.deepEqual(await ids(m.categoryVisibleCondition("transactions", ["a", "b"], ["c"])), ["a-trans", "b-trans"]);
+	assert.deepEqual(await ids(m.categoryVisibleCondition("promotions", ["a", "b"], ["c"])), ["a-promo", "b-promo"]);
+	assert.deepEqual(await ids(m.categoryVisibleCondition("transactions", ["a"], ["b", "c"])), ["a-trans"]);
+	assert.deepEqual(await ids(m.categoryVisibleCondition("transactions", [], ["a", "b", "c"])), []);
+	// The scope helper reads the modes: a and b are on, c is off.
+	assert.deepEqual(await ids(await m.categoryScopeCondition(db, ["a", "b", "c"], "transactions")), ["a-trans", "b-trans"]);
+	assert.deepEqual(await ids(await m.categoryScopeCondition(db, ["a", "b", "c"], "inbox")), ["a-plain", "a-primary", "b-promo", "b-trans", "c-promo"]);
 });
 
 test("the Inbox condition binds the smaller mailbox list, so 60 mailboxes with 50 separate stay under D1's 100 parameters", async (t) => {

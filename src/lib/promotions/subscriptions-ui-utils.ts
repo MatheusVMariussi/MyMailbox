@@ -29,7 +29,7 @@ export function getRowView(row: SubscriptionRowData, permission: string | undefi
 	};
 }
 
-export const categoryToApi = (category: SubscriptionCategory): "inbox" | "promotions" | null => (category === "auto" ? null : category);
+export const categoryToApi = (category: SubscriptionCategory): Exclude<SubscriptionCategory, "auto"> | null => (category === "auto" ? null : category);
 
 /** After a category change: "Automatic" only clears the rule, the others report what was moved and what older mail was left. */
 export function categoryResultCopy(category: SubscriptionCategory, result: { changed: number; remainingOlder: number }): CopyDescriptor {

@@ -7,12 +7,12 @@ export type SubscriptionRowData = {
 	readRate: number;
 	latestMessageId: string | null;
 	canUnsubscribe: boolean;
-	categoryOverride: "inbox" | "promotions" | null;
+	categoryOverride: "inbox" | "promotions" | "transactions" | null;
 	unsubscribedAt: string | null;
 	stillSending: boolean;
 };
 
-export type SubscriptionCategory = "auto" | "inbox" | "promotions";
+export type SubscriptionCategory = "auto" | "inbox" | "promotions" | "transactions";
 export type SubscriptionRowAction = "unsubscribe" | "unsubscribeTrash" | "block" | "trash";
 export type SubscriptionTrashAction = "trash" | "unsubscribeTrash";
 export type TrashPreview = { count: number; willChange: number; olderLeft: number };

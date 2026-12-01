@@ -14,6 +14,8 @@ export const SHORTCUT_CATALOG: readonly ShortcutCatalogGroup[] = [
 			{ labelKey: "shortcut.backToList", keys: [{ chord: ["u"] }] },
 			{ labelKey: "shortcut.focusSearch", keys: [{ chord: ["/"] }] },
 			{ labelKey: "shortcut.goInbox", keys: [{ sequence: ["g", "i"] }] },
+			{ labelKey: "shortcut.goPromotions", keys: [{ sequence: ["g", "p"] }] },
+			{ labelKey: "shortcut.goTransactions", keys: [{ sequence: ["g", "r"] }] },
 			{ labelKey: "shortcut.goStarred", keys: [{ sequence: ["g", "s"] }] },
 			{ labelKey: "shortcut.goSent", keys: [{ sequence: ["g", "t"] }] },
 			{ labelKey: "shortcut.goDrafts", keys: [{ sequence: ["g", "d"] }] },

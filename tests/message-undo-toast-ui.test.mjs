@@ -215,7 +215,7 @@ test("the stack anchors in the content column, clears the mobile compose button 
 	const classes = region.className;
 	assert.match(classes, /z-30/);
 	assert.match(classes, /--sidebar-width/);
-	assert.match(classes, /bottom-\[max\(5rem/);
+	assert.match(classes, /max\(5rem/);
 	assert.match(classes, /var\(--safe-area-bottom\)/);
 
 	const close = app.container.querySelector('button[aria-label="Dismiss"]');

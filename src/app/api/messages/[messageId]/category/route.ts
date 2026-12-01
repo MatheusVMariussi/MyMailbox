@@ -8,7 +8,7 @@ import { parseCategoryMoveBody, targetOf } from "@/lib/promotions/refile-utils";
 import { authorizeMutation, checkManagedMailbox } from "@/lib/promotions/route-guards";
 
 /**
- * Moves one message to Promotions or back to Inbox (stored as the explicit `primary`, which the backfill leaves alone).
+ * Moves one message to a category (Promotions, Transactions) or back to Inbox (stored as the explicit `primary`, which the backfill leaves alone).
  * With `applyToSender` the sender also gets an override and their other recent mail follows, bounded.
  */
 export async function PATCH(request: Request, { params }: { params: Promise<{ messageId: string }> }) {

@@ -1,5 +1,5 @@
 /** Folder routes whose lists a project filter narrows. */
-const LIST_ROOTS = ["/inbox", "/promotions", "/starred", "/snoozed", "/sent", "/scheduled", "/drafts", "/archived", "/spam", "/trash"];
+const LIST_ROOTS = ["/inbox", "/promotions", "/transactions", "/starred", "/snoozed", "/sent", "/scheduled", "/drafts", "/archived", "/spam", "/trash"];
 
 /**
  * Where to show a list after the project filter changes: the list itself when one is open (a reader route

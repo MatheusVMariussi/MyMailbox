@@ -76,14 +76,17 @@ import { useHotkeys } from "@/components/shortcuts/use-hotkeys";
 import { useShortcutsActive } from "@/components/shortcuts/shortcuts-enabled-context";
 import { getUserTimeZone, zonedDateFields } from "@/lib/time/utils";
 import { moveMessagesToCategory } from "@/lib/promotions/move-client";
-import { canMoveCategory, moveTargetFor, showsPromotionChip } from "@/lib/promotions/move-utils";
-import { hasActivePromotions, mergeUnreadDeltas, negateUnreadDeltas, unreadDeltas, type UnreadDeltas } from "@/lib/promotions/ui-utils";
+import { cn } from "@/lib/utils";
+import { canMoveCategory, categoryChipOf, moveTargetsFor, type MoveTarget } from "@/lib/promotions/move-utils";
+import { isMessageCategory } from "@/lib/promotions/classify-utils";
+import { hasActivePromotions, hasCategoryTabs, mergeUnreadDeltas, negateUnreadDeltas, unreadDeltas, type UnreadDeltas } from "@/lib/promotions/ui-utils";
+import { CategoryTabs } from "./category-tabs";
 import { MailboxSourceBar, MailboxSourceChip } from "@/components/mailbox-source-chip";
 
 const pageSize = 25;
 
 function supportsRowActions(folder: MessageFolderConfig["folder"]): boolean {
-	return folder === "inbox" || folder === "promotions" || folder === "snoozed" || folder === "archived" || folder === "spam" || folder === "trash";
+	return folder === "inbox" || folder === "promotions" || folder === "transactions" || folder === "snoozed" || folder === "archived" || folder === "spam" || folder === "trash";
 }
 
 /** Whether the action takes the row out of the folder that is on screen. A label view keeps archived and inbox mail. */
@@ -92,7 +95,7 @@ function removesMessageFromFolder(config: MessageFolderConfig, action: RowMessag
 	if (action === "label") return false;
 	if (action === "unlabel") return !!config.labelId && config.labelId === labelId;
 	// "Move to" a label adds it and takes received, spam and trashed mail out of where it was.
-	if (action === "move") return !config.labelId && ["inbox", "promotions", "snoozed", "spam", "trash"].includes(config.folder);
+	if (action === "move") return !config.labelId && ["inbox", "promotions", "transactions", "snoozed", "spam", "trash"].includes(config.folder);
 	if (config.labelId) return action === "delete";
 	if (action === "archive") return true;
 	if (action === "inbox") {
@@ -206,13 +209,13 @@ function MessageListRowComponent({
 		}
 	}, [message.id, message.threadMessageIds, onMessageAction, read, rowDeltas, rowMessage, threadUnread]);
 
-	const promotionTarget = canMovePromotions ? moveTargetFor(message.category) : undefined;
-	const moveToCategory = useCallback(() => {
-		if (!promotionTarget) return;
-		void moveMessagesToCategory({ messageIds: getRowMessageIds(message), target: promotionTarget, mailboxId: message.mailboxId, senderAddress: message.senderAddress });
-	}, [message, promotionTarget]);
-	const promotionChip = showsPromotionChip({ folder: config.folder, labelId: config.labelId, mode: promotionMode, category: message.category })
-		? <span className="ms-2 inline-flex shrink-0 items-center rounded-md bg-amber-50 px-1.5 text-[11px] font-medium leading-5 text-amber-800 ring-1 ring-inset ring-amber-200">{t("promotions.chip")}</span>
+	const categoryTargets = useMemo(() => (canMovePromotions ? moveTargetsFor(message.category) : undefined), [canMovePromotions, message.category]);
+	const moveToCategory = useCallback((target: MoveTarget) => {
+		void moveMessagesToCategory({ messageIds: getRowMessageIds(message), target, mailboxId: message.mailboxId, senderAddress: message.senderAddress });
+	}, [message]);
+	const chipCategory = categoryChipOf({ folder: config.folder, labelId: config.labelId, mode: promotionMode, category: message.category });
+	const promotionChip = chipCategory
+		? <span className={cn("ms-2 inline-flex shrink-0 items-center rounded-md px-1.5 text-[11px] font-medium leading-5 ring-1 ring-inset", chipCategory === "promotions" ? "bg-amber-50 text-amber-800 ring-amber-200" : "bg-emerald-50 text-emerald-800 ring-emerald-200")}>{t(chipCategory === "promotions" ? "promotions.chip" : "transactions.chip")}</span>
 		: null;
 
 	const swipeable = compact && (config.folder === "inbox" || config.folder === "snoozed") && message.direction === "inbound";
@@ -367,8 +370,8 @@ function MessageListRowComponent({
 						compact
 						active={highlighted}
 						onSnoozeChange={onSnoozeChange}
-						promotionTarget={promotionTarget}
-						onPromotionMove={moveToCategory}
+						categoryTargets={categoryTargets}
+						onCategoryMove={moveToCategory}
 					/>
 				)}
 			</div>
@@ -383,8 +386,8 @@ function MessageListRowComponent({
 				onToggleStar={toggleStar}
 				onSelect={() => onSelectedChange(message.id, true)}
 				onSnoozeChange={onSnoozeChange}
-				promotionTarget={promotionTarget}
-				onPromotionMove={moveToCategory}
+				categoryTargets={categoryTargets}
+				onCategoryMove={moveToCategory}
 			/>
 		);
 		if (!swipeable) return <>{compactRow}{sheet}</>;
@@ -527,8 +530,8 @@ function MessageListRowComponent({
 					labelId={config.labelId}
 					onAction={runRowAction}
 					onSnoozeChange={onSnoozeChange}
-					promotionTarget={promotionTarget}
-					onPromotionMove={moveToCategory}
+					categoryTargets={categoryTargets}
+					onCategoryMove={moveToCategory}
 				/>
 			)}
 		</div>
@@ -612,14 +615,18 @@ export function MessageFolderPage({
 	const scopeProject = scope.projectId ? projectsById.get(scope.projectId) : undefined;
 	const getPromotionMode = useCallback((message: Message): "show" | "separate" | undefined => counts.promotionModes?.[message.mailboxId ?? ""], [counts.promotionModes]);
 	// Only received mail in Inbox or Promotions moves between them, in mailboxes with Promotions on that the user manages.
-	const canMovePromotions = useCallback((message: Message) => (config.folder === "promotions" || (config.folder === "inbox" && !config.labelId)) && canMoveCategory({
+	const canMovePromotions = useCallback((message: Message) => (isMessageCategory(config.folder) || (config.folder === "inbox" && !config.labelId)) && canMoveCategory({
 		mode: counts.promotionModes?.[message.mailboxId ?? ""],
 		permission: accessibleMailboxes.find((mailbox) => mailbox.id === message.mailboxId)?.permission,
 		direction: message.direction,
 		status: message.status,
 	}), [accessibleMailboxes, config.folder, config.labelId, counts.promotionModes]);
-	// Promotions with every mailbox off is empty by design; say so and point at the setting.
-	const promotionsOff = config.folder === "promotions" && !isSearching && !mailboxesLoading && !countsLoading && !hasActivePromotions(counts.promotionModes);
+	// A category view with every mailbox off is empty by design; say so and point at the setting.
+	const promotionsOff = isMessageCategory(config.folder) && !isSearching && !mailboxesLoading && !countsLoading && !hasActivePromotions(counts.promotionModes);
+	// General · Promotions · Transactions: the Inbox and the category views share tabs once a mailbox in scope separates them.
+	const categoryTab: MoveTarget | null = !config.labelId && !isSearching && (config.folder === "inbox" || isMessageCategory(config.folder)) && hasCategoryTabs(counts.promotionModes, scope.mailboxId ?? null)
+		? (config.folder as MoveTarget)
+		: null;
 	usePageLoading(mailboxesLoading || isLoading, true);
 	const headerIcons = config.headerIcons ?? [];
 	const hasActiveFilters = isSearching;
@@ -909,7 +916,8 @@ export function MessageFolderPage({
 					) : (
 						(compact || isMobile) && (
 							<span className="flex min-w-0 items-center gap-2">
-								<p aria-hidden="true" className="min-w-0 truncate pl-0.5 font-display text-[15px] font-semibold tracking-[-0.01em] text-ink">{title}</p>
+								{/* With tabs, the active tab names the list. */}
+								{!categoryTab && <p aria-hidden="true" className="min-w-0 truncate pl-0.5 font-display text-[15px] font-semibold tracking-[-0.01em] text-ink">{title}</p>}
 								{/* The project filter applies to every folder; say so where the list is named. */}
 								{scopeProject && (
 									<span className="inline-flex min-w-0 shrink items-center gap-1.5 rounded-md border border-line bg-surface-2 px-1.5 text-[11px] font-medium leading-[18px] text-ink-soft" data-list-project="">
@@ -990,6 +998,8 @@ export function MessageFolderPage({
 				)}
 			</div>
 
+			{categoryTab && <CategoryTabs variant="strip" active={categoryTab} folders={counts.folders} className="max-md:hidden" />}
+
 			{actionError && (
 				<p role="alert" className="shrink-0 border-b border-red-100 bg-red-50 px-6 py-2 text-sm font-medium text-red-700">
 					{actionError}
@@ -1045,6 +1055,7 @@ export function MessageFolderPage({
 					/>
 				)}
 			</div>
+			{categoryTab && <CategoryTabs variant="bar" active={categoryTab} folders={counts.folders} className="md:hidden" />}
 		</div>
 	);
 }

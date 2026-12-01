@@ -1,11 +1,13 @@
 import type { PluralKey, TranslationKey } from "@/lib/i18n/types";
+import { isMessageCategory, MESSAGE_CATEGORIES, type MessageCategory } from "@/lib/promotions/classify-utils";
 
-export type MoveTarget = "promotions" | "inbox";
+/** Where a received message can be filed: the general inbox or one category. */
+export type MoveTarget = "inbox" | MessageCategory;
 export type MoveSummary = { total: number; moved: number; failed: number; changed: number };
 export type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
 export type CopyDescriptor = { key: TranslationKey | PluralKey; vars?: Record<string, string | number> };
 
-/** Rows move between Inbox and Promotions only where Promotions is on, for people who may manage the mailbox, and only for received mail. Off mailboxes see nothing. */
+/** Rows move between Inbox and the categories only where categories are on, for people who may manage the mailbox, and only for received mail. Off mailboxes see nothing. */
 export function canMoveCategory(input: { mode: string | undefined; permission: string | undefined; direction: string; status: string }): boolean {
 	return (input.mode === "show" || input.mode === "separate")
 		&& input.permission === "full_access"
@@ -13,26 +15,27 @@ export function canMoveCategory(input: { mode: string | undefined; permission: s
 		&& input.status === "received";
 }
 
-/** The list a reader page was opened from, by its path: only Inbox and Promotions offer a move, as their list rows do. */
-export function readerFolderOf(pathname: string): "inbox" | "promotions" | "other" {
+/** The list a reader page was opened from, by its path: only Inbox and the category views offer a move, as their list rows do. */
+export function readerFolderOf(pathname: string): MoveTarget | "other" {
 	const first = pathname.split("/")[1];
-	return first === "inbox" || first === "promotions" ? first : "other";
+	return first === "inbox" || isMessageCategory(first) ? first : "other";
 }
 
-/** A promotion goes back to Inbox; anything else (unclassified or already `primary`) goes to Promotions. */
-export function moveTargetFor(category: string | null | undefined): MoveTarget {
-	return category === "promotions" ? "inbox" : "promotions";
+/** Every place a message is not in, in tab order: a category row can go to the inbox or the other category, an inbox row (unclassified or `primary`) to each category. */
+export function moveTargetsFor(category: string | null | undefined): MoveTarget[] {
+	const current: MoveTarget = isMessageCategory(category) ? category : "inbox";
+	return (["inbox", ...MESSAGE_CATEGORIES] as MoveTarget[]).filter((target) => target !== current);
 }
 
-/** Inbox rows carry the chip only in `show` mode: in `separate` they are hidden from Inbox, and off shows nothing new. */
-export function showsPromotionChip(input: { folder: string; labelId?: string; mode: string | undefined; category: string | null | undefined }): boolean {
-	return input.folder === "inbox" && !input.labelId && input.mode === "show" && input.category === "promotions";
+/** The category an Inbox row is marked with, only in `show` mode: in `separate` they are hidden from Inbox, and off shows nothing new. */
+export function categoryChipOf(input: { folder: string; labelId?: string; mode: string | undefined; category: string | null | undefined }): MessageCategory | null {
+	return input.folder === "inbox" && !input.labelId && input.mode === "show" && isMessageCategory(input.category) ? input.category : null;
 }
 
 /** Whether the folder on screen stops listing a message once it moves to `target`. */
 export function moveLeavesFolder(folder: string, target: MoveTarget, mode: string | undefined): boolean {
-	if (folder === "promotions") return target === "inbox";
-	if (folder === "inbox") return target === "promotions" && mode === "separate";
+	if (isMessageCategory(folder)) return target !== folder;
+	if (folder === "inbox") return target !== "inbox" && mode === "separate";
 	return false;
 }
 
@@ -66,11 +69,31 @@ export function summarizeMoves(results: Settled<{ changed: number; remainingOlde
 	return { total: results.length, moved, failed: results.length - moved, changed };
 }
 
+const MOVE_LABEL: Record<MoveTarget, TranslationKey> = {
+	inbox: "promotions.move.toInbox",
+	promotions: "promotions.move.toPromotions",
+	transactions: "promotions.move.toTransactions",
+};
+
+/** The "Move to <place>" label of a destination. */
+export const moveLabelKey = (target: MoveTarget): TranslationKey => MOVE_LABEL[target];
+
+const DONE_ONE: Record<MoveTarget, TranslationKey> = {
+	inbox: "promotions.move.doneInbox",
+	promotions: "promotions.move.donePromotions",
+	transactions: "promotions.move.doneTransactions",
+};
+const DONE_MANY: Record<MoveTarget, TranslationKey> = {
+	inbox: "promotions.move.doneManyInbox",
+	promotions: "promotions.move.doneManyPromotions",
+	transactions: "promotions.move.doneManyTransactions",
+};
+
 export function moveToastCopy(target: MoveTarget, summary: MoveSummary): CopyDescriptor {
 	if (summary.moved === 0) return { key: "promotions.move.failed" };
 	if (summary.failed > 0) return { key: "promotions.move.partial", vars: { moved: summary.moved, total: summary.total } };
-	if (summary.total === 1) return { key: target === "inbox" ? "promotions.move.doneInbox" : "promotions.move.donePromotions" };
-	return { key: target === "inbox" ? "promotions.move.doneManyInbox" : "promotions.move.doneManyPromotions", vars: { count: summary.total } };
+	if (summary.total === 1) return { key: DONE_ONE[target] };
+	return { key: DONE_MANY[target], vars: { count: summary.total } };
 }
 
 /** "Always for <sender>" only follows a clean move of a message that has a sender address on record. */

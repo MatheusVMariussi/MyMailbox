@@ -9,6 +9,7 @@ import { messages } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { categoryScopeCondition } from "@/lib/promotions/settings";
+import { isMessageCategory } from "@/lib/promotions/classify-utils";
 import { hasLabelCondition, labelViewStatusCondition } from "@/lib/labels/service";
 import { parseLabelFilter } from "@/lib/labels/label-utils";
 import { parseProjectParam } from "@/lib/projects/project-utils";
@@ -21,7 +22,7 @@ import { rowConversationKey } from "../utils";
 import type { MessageFolder } from "@/hooks/types";
 import type { MessageNavigationEntry } from "./types";
 
-const folders: MessageFolder[] = ["inbox", "promotions", "starred", "snoozed", "sent", "scheduled", "archived", "spam", "trash"];
+const folders: MessageFolder[] = ["inbox", "promotions", "transactions", "starred", "snoozed", "sent", "scheduled", "archived", "spam", "trash"];
 
 export async function GET(request: Request) {
 	const env = getEnv();
@@ -45,7 +46,7 @@ export async function GET(request: Request) {
 	const grouped = params.get("group") === "thread";
 	const around = params.get("around");
 	const windowSize = Math.min(Math.max(Number(params.get("limit") ?? 250) || 250, 25), 1000);
-	if (folder === "promotions" && labelId) return NextResponse.json({ error: "Invalid folder" }, { status: 400 });
+	if (isMessageCategory(folder) && labelId) return NextResponse.json({ error: "Invalid folder" }, { status: 400 });
 	const db = getDb(env);
 	const conditions: SQL[] = [];
 	// The mailboxes the request can see: the promotions modes below are looked up for exactly these.
@@ -90,10 +91,10 @@ export async function GET(request: Request) {
 		// Same predicate as the list, so reader prev/next never steps onto a row the list hides.
 		const hidden = await categoryScopeCondition(db, scope, "inbox");
 		if (hidden) conditions.push(hidden);
-	} else if (folder === "promotions") {
+	} else if (isMessageCategory(folder)) {
 		conditions.push(eq(messages.status, "received"));
 		conditions.push(or(isNull(messages.snoozedUntil), lte(messages.snoozedUntil, new Date()))!);
-		conditions.push((await categoryScopeCondition(db, scope, "promotions"))!);
+		conditions.push((await categoryScopeCondition(db, scope, folder))!);
 	} else if (folder === "starred") {
 		conditions.push(eq(messages.starred, true));
 	} else if (folder === "snoozed") {

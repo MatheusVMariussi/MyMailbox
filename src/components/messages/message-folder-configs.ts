@@ -1,4 +1,4 @@
-import { Archive, Clock, CalendarClock, MailOpen, Send, ShieldAlert, Star, Tag, Trash2 } from "@/components/icons";
+import { Archive, Clock, CalendarClock, MailOpen, Receipt, Send, ShieldAlert, Star, Tag, Trash2 } from "@/components/icons";
 import type { MessageFolderConfig } from "./types";
 
 export const inboxFolderConfig: MessageFolderConfig = {
@@ -21,6 +21,17 @@ export const promotionsFolderConfig: MessageFolderConfig = {
 	emptyText: "No promotions",
 	hrefPrefix: "/promotions",
 	icon: Tag,
+	badgeVariant: "outline",
+};
+
+export const transactionsFolderConfig: MessageFolderConfig = {
+	folder: "transactions",
+	title: "Transactions",
+	titleKey: "navigation.transactions",
+	emptyTextKey: "folder.empty.transactions",
+	emptyText: "No orders, payments or deliveries",
+	hrefPrefix: "/transactions",
+	icon: Receipt,
 	badgeVariant: "outline",
 };
 

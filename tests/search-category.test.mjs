@@ -38,6 +38,10 @@ test("category:promotions and category:primary parse, with the aliases promotion
 	assert.equal(m.parseSearchQuery("category:Promotion").category, "promotions");
 	assert.equal(m.parseSearchQuery("category:primary").category, "primary");
 	assert.equal(m.parseSearchQuery("category:INBOX").category, "primary");
+	assert.equal(m.parseSearchQuery("category:transactions").category, "transactions");
+	assert.equal(m.parseSearchQuery("category:transação").category, "transactions");
+	assert.equal(m.parseSearchQuery("category:transacoes").category, "transactions");
+	assert.equal(m.parseSearchQuery("category:geral").category, "primary");
 	const combined = m.parseSearchQuery("category:promotions from:x is:unread sale");
 	assert.deepEqual([combined.category, combined.from, combined.read, combined.text], ["promotions", "x", "unread", "sale"]);
 	assert.equal(combined.needsFullText, true);
@@ -58,14 +62,18 @@ test("category conditions select promotions or everything else", async (t) => {
 		INSERT INTO users (id, email, password_hash, name, role, is_primary_admin, created_at) VALUES ('u', 'o@one.test', 'h', 'O', 'admin', 1, 1);
 		INSERT INTO messages (id, user_id, direction, from_addr, to_addr, status, category, created_at) VALUES
 			('promo', 'u', 'inbound', 'a@x.test', 'o@one.test', 'received', 'promotions', 1),
-			('plain', 'u', 'inbound', 'b@x.test', 'o@one.test', 'received', NULL, 2);
+			('plain', 'u', 'inbound', 'b@x.test', 'o@one.test', 'received', NULL, 2),
+			('order', 'u', 'inbound', 'c@x.test', 'o@one.test', 'received', 'transactions', 3),
+			('moved', 'u', 'inbound', 'd@x.test', 'o@one.test', 'received', 'primary', 4);
 	`);
 	globalThis.__testEnv = { DB: database };
 	t.after(() => { delete globalThis.__testEnv; });
 	const db = m.getDb(globalThis.__testEnv);
 	const ids = async (q) => (await db.select({ id: m.messages.id }).from(m.messages).where(...m.buildSearchConditions(q))).map((row) => row.id).sort();
 	assert.deepEqual(await ids("category:promotions"), ["promo"]);
-	assert.deepEqual(await ids("category:primary"), ["plain"]);
+	assert.deepEqual(await ids("category:primary"), ["moved", "plain"]);
+	assert.deepEqual(await ids("category:transactions"), ["order"]);
+	assert.deepEqual(await ids("-category:transactions"), ["moved", "plain", "promo"]);
 	assert.deepEqual(await ids("category:promotions is:unread"), ["promo"]);
 	assert.deepEqual(await ids("category:promotions from:b"), []);
 });

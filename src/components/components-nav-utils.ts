@@ -10,7 +10,7 @@ export type MailboxPrefetchOptions = {
 export async function preloadMailboxPage(href: string, mailboxId?: string, options: MailboxPrefetchOptions = {}) {
 	const labelMatch = href.match(/^\/labels\/([^/]+)$/);
 	const folder = (labelMatch ? "inbox" : href.slice(1)) as MessageFolder;
-	const supportedFolders: MessageFolder[] = ["inbox", "promotions", "starred", "snoozed", "sent", "scheduled", "drafts", "archived", "spam", "trash"];
+	const supportedFolders: MessageFolder[] = ["inbox", "promotions", "transactions", "starred", "snoozed", "sent", "scheduled", "drafts", "archived", "spam", "trash"];
 	if (!supportedFolders.includes(folder)) return;
 
 	const params = getMessageQueryParams(

@@ -27,10 +27,11 @@ const u = await import(pathToFileURL(join(temp, "entry.mjs")).href);
 
 const base = { mode: "show", permission: "full_access", direction: "inbound", status: "received" };
 
-test("the reader offers Move only inside the Inbox and Promotions views, like the list rows", () => {
+test("the reader offers Move only inside the Inbox and category views, like the list rows", () => {
 	assert.equal(u.readerFolderOf("/inbox/abc"), "inbox");
 	assert.equal(u.readerFolderOf("/inbox"), "inbox");
 	assert.equal(u.readerFolderOf("/promotions/abc"), "promotions");
+	assert.equal(u.readerFolderOf("/transactions/abc"), "transactions");
 	for (const path of ["/sent/abc", "/trash/abc", "/spam/abc", "/archive/abc", "/starred/abc", "/folders/x/abc", "/search", "/inboxes/abc", "/promotions-old/abc", ""]) assert.equal(u.readerFolderOf(path), "other", path);
 });
 
@@ -44,19 +45,21 @@ test("Move to Promotions / Inbox is offered only with Promotions on, full access
 	for (const status of ["trash", "spam", "archived", "sent", "draft"]) assert.equal(u.canMoveCategory({ ...base, status }), false);
 });
 
-test("a promotion moves to Inbox, everything else to Promotions", () => {
-	assert.equal(u.moveTargetFor("promotions"), "inbox");
-	for (const category of ["primary", null, undefined]) assert.equal(u.moveTargetFor(category), "promotions");
+test("a message can move to every place it is not in: General (inbox), Promotions, Transactions", () => {
+	assert.deepEqual(u.moveTargetsFor("promotions"), ["inbox", "transactions"]);
+	assert.deepEqual(u.moveTargetsFor("transactions"), ["inbox", "promotions"]);
+	for (const category of ["primary", null, undefined]) assert.deepEqual(u.moveTargetsFor(category), ["promotions", "transactions"]);
 });
 
-test("the Promotion chip shows on Inbox rows in show mode only", () => {
-	assert.equal(u.showsPromotionChip({ folder: "inbox", mode: "show", category: "promotions" }), true);
-	assert.equal(u.showsPromotionChip({ folder: "inbox", mode: "separate", category: "promotions" }), false);
-	assert.equal(u.showsPromotionChip({ folder: "inbox", mode: undefined, category: "promotions" }), false);
-	assert.equal(u.showsPromotionChip({ folder: "inbox", mode: "show", category: "primary" }), false);
-	assert.equal(u.showsPromotionChip({ folder: "inbox", mode: "show", category: null }), false);
-	assert.equal(u.showsPromotionChip({ folder: "promotions", mode: "show", category: "promotions" }), false);
-	assert.equal(u.showsPromotionChip({ folder: "inbox", labelId: "f1", mode: "show", category: "promotions" }), false);
+test("the category chip shows on Inbox rows in show mode only, naming the category", () => {
+	assert.equal(u.categoryChipOf({ folder: "inbox", mode: "show", category: "promotions" }), "promotions");
+	assert.equal(u.categoryChipOf({ folder: "inbox", mode: "show", category: "transactions" }), "transactions");
+	assert.equal(u.categoryChipOf({ folder: "inbox", mode: "separate", category: "promotions" }), null);
+	assert.equal(u.categoryChipOf({ folder: "inbox", mode: undefined, category: "promotions" }), null);
+	assert.equal(u.categoryChipOf({ folder: "inbox", mode: "show", category: "primary" }), null);
+	assert.equal(u.categoryChipOf({ folder: "inbox", mode: "show", category: null }), null);
+	assert.equal(u.categoryChipOf({ folder: "promotions", mode: "show", category: "promotions" }), null);
+	assert.equal(u.categoryChipOf({ folder: "inbox", labelId: "f1", mode: "show", category: "promotions" }), null);
 });
 
 test("a moved message leaves the open folder only when the folder stops listing it", () => {
@@ -65,6 +68,11 @@ test("a moved message leaves the open folder only when the folder stops listing 
 	assert.equal(u.moveLeavesFolder("inbox", "promotions", "separate"), true);
 	assert.equal(u.moveLeavesFolder("inbox", "promotions", "show"), false);
 	assert.equal(u.moveLeavesFolder("inbox", "inbox", "show"), false);
+	assert.equal(u.moveLeavesFolder("transactions", "promotions", "separate"), true);
+	assert.equal(u.moveLeavesFolder("promotions", "transactions", "show"), true);
+	assert.equal(u.moveLeavesFolder("inbox", "transactions", "separate"), true);
+	assert.equal(u.moveLeavesFolder("inbox", "transactions", "show"), false);
+	assert.equal(u.moveLeavesFolder("transactions", "transactions", "separate"), false);
 });
 
 test("runLimited never runs more than the limit at once and keeps order", async () => {
@@ -99,6 +107,8 @@ test("toast copy: single, many, partial and failed moves", () => {
 	assert.deepEqual(u.moveToastCopy("inbox", { total: 5, moved: 5, failed: 0, changed: 5 }), { key: "promotions.move.doneManyInbox", vars: { count: 5 } });
 	assert.deepEqual(u.moveToastCopy("promotions", { total: 5, moved: 3, failed: 2, changed: 3 }), { key: "promotions.move.partial", vars: { moved: 3, total: 5 } });
 	assert.deepEqual(u.moveToastCopy("promotions", { total: 2, moved: 0, failed: 2, changed: 0 }), { key: "promotions.move.failed" });
+	assert.deepEqual(u.moveToastCopy("transactions", { total: 1, moved: 1, failed: 0, changed: 1 }), { key: "promotions.move.doneTransactions" });
+	assert.deepEqual(u.moveToastCopy("transactions", { total: 3, moved: 3, failed: 0, changed: 3 }), { key: "promotions.move.doneManyTransactions", vars: { count: 3 } });
 });
 
 test("the Always offer needs a sender, no failure and a message that moved", () => {

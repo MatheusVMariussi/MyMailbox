@@ -22,6 +22,7 @@ import { summarizeNotesForRows } from "@/lib/notes/service";
 import { parseLimit, parseOffset } from "@/lib/api/query-params";
 import { draftsVisibleTo } from "@/lib/email/draft-access";
 import { categoryScopeCondition } from "@/lib/promotions/settings";
+import { isMessageCategory } from "@/lib/promotions/classify-utils";
 import { hasLabelCondition, labelViewStatusCondition, loadMessageLabelIds } from "@/lib/labels/service";
 import { LABEL_FILTER_MAX_IDS, parseLabelFilter } from "@/lib/labels/label-utils";
 import { parseProjectParam } from "@/lib/projects/project-utils";
@@ -62,8 +63,8 @@ export async function GET(request: Request) {
 	if (labelIds === false) {
 		return NextResponse.json({ error: `labelId names at most ${LABEL_FILTER_MAX_IDS} labels` }, { status: 400 });
 	}
-	if (category && (category !== "promotions" || status !== "received" || labelId)) {
-		return NextResponse.json({ error: "category=promotions needs status=received and no labelId" }, { status: 400 });
+	if (category && (!isMessageCategory(category) || status !== "received" || labelId)) {
+		return NextResponse.json({ error: "category must be promotions or transactions, with status=received and no labelId" }, { status: 400 });
 	}
 
 	const db = getDb(env);
@@ -106,8 +107,8 @@ export async function GET(request: Request) {
 	if (status === "received" && !labelId) {
 		// The inbox: received and not snoozed. Labels never take mail out of it.
 		conditions.push(or(isNull(messages.snoozedUntil), lte(messages.snoozedUntil, new Date()))!);
-		// Promotions is its own view, only for mailboxes that turned it on; the Inbox hides what `separate` mailboxes moved there.
-		const hidden = await categoryScopeCondition(db, mailboxId ? [mailboxId] : accessibleMailboxIds, category ? "promotions" : "inbox");
+		// Each category is its own view, only for mailboxes that turned categories on; the Inbox hides what `separate` mailboxes moved there.
+		const hidden = await categoryScopeCondition(db, mailboxId ? [mailboxId] : accessibleMailboxIds, category && isMessageCategory(category) ? category : "inbox");
 		if (hidden) conditions.push(hidden);
 	}
 	if (starred === "true") {

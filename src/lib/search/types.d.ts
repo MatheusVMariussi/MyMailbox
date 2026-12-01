@@ -7,8 +7,8 @@ export type ParsedSearchQuery = {
 	hasAttachment?: boolean;
 	read?: "read" | "unread";
 	starred?: boolean;
-	/** From `category:promotions` (or `promotion`) and `category:primary` (or `inbox`, everything else). */
-	category?: "promotions" | "primary";
+	/** From `category:promotions`, `category:transactions` (or their singular and Portuguese forms) and `category:primary` (or `inbox`, `geral`: no category). */
+	category?: "promotions" | "transactions" | "primary";
 	/** Inclusive lower bound on the message date, from `after:YYYY-MM-DD`. */
 	after?: Date;
 	/** Exclusive upper bound on the message date, from `before:YYYY-MM-DD`. */
@@ -41,7 +41,7 @@ export type SearchNode =
 	| { kind: "label"; value: string }
 	| { kind: "project"; value: string }
 	| { kind: "deliveredto"; value: string }
-	| { kind: "category"; value: "promotions" | "primary" }
+	| { kind: "category"; value: "promotions" | "transactions" | "primary" }
 	| { kind: "date"; bound: "after" | "before"; at: Date }
 	| { kind: "age"; bound: "newer" | "older"; amount: number; unit: SearchAgeUnit }
 	| { kind: "size"; bound: "larger" | "smaller"; bytes: number };

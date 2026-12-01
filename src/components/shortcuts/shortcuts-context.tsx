@@ -2,19 +2,7 @@
 
 import React, { createContext, useContext, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import {
-  Inbox,
-  Star,
-  Clock,
-  Send,
-  FileText,
-  Archive,
-  ShieldAlert,
-  Trash2,
-  MailPlus,
-  Settings,
-  HelpCircle,
-} from "@/components/icons";
+import { Inbox, Star, Clock, Send, FileText, Archive, ShieldAlert, Trash2, MailPlus, Settings, HelpCircle, Tag, Receipt } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { useCompose } from "@/components/compose/compose-context";
 import type { ShortcutDefinition, CommandItem } from "./types";
@@ -149,6 +137,18 @@ export function ShortcutsProvider({
         action: () => router.push("/inbox"),
       },
       {
+        key: "g p",
+        label: t("shortcut.goPromotions"),
+        category: "Navigation",
+        action: () => router.push("/promotions"),
+      },
+      {
+        key: "g r",
+        label: t("shortcut.goTransactions"),
+        category: "Navigation",
+        action: () => router.push("/transactions"),
+      },
+      {
         key: "g s",
         label: t("shortcut.goStarred"),
         category: "Navigation",
@@ -224,6 +224,22 @@ export function ShortcutsProvider({
         icon: Inbox,
         shortcut: "g i",
         perform: () => router.push("/inbox"),
+      },
+      {
+        id: "nav-promotions",
+        title: t("shortcut.goPromotions"),
+        category: "Navigation",
+        icon: Tag,
+        shortcut: "g p",
+        perform: () => router.push("/promotions"),
+      },
+      {
+        id: "nav-transactions",
+        title: t("shortcut.goTransactions"),
+        category: "Navigation",
+        icon: Receipt,
+        shortcut: "g r",
+        perform: () => router.push("/transactions"),
       },
       {
         id: "nav-starred",

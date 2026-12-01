@@ -7,9 +7,9 @@ import { getCurrentUser } from "@/lib/auth/cookies";
 import { getEnv } from "@/lib/cloudflare";
 import { scheduledMessageCondition } from "@/lib/email/scheduled";
 import { draftsVisibleTo } from "@/lib/email/draft-access";
-import { activePromotionModes, applyPromotionCounts, buildMessageCounts, inCountScope } from "./utils";
+import { activePromotionModes, applyCategoryCounts, buildMessageCounts, inCountScope } from "./utils";
 import { parseProjectParam } from "@/lib/projects/project-utils";
-import { loadPromotionModes } from "@/lib/promotions/settings";
+import { CATEGORY_LIST, loadPromotionModes } from "@/lib/promotions/settings";
 import { getMailboxAccessLevel, listAccessibleMailboxIds } from "@/lib/mailboxes/access";
 import { countLabelMessages } from "@/lib/labels/service";
 
@@ -79,24 +79,24 @@ export async function GET(request: Request) {
 	counts.folders.scheduled.total = rows.reduce((total, row) => total + (inCountScope(row, scope) ? Number(row.scheduledTotal) || 0 : 0), 0);
 	counts.labels = await countLabelMessages(db, mailboxIds, user.id);
 
-	// Promotions get their own query, and only for mailboxes that opted in, so the grouped query above is unchanged.
+	// Categories get their own query, and only for mailboxes that opted in, so the grouped query above is unchanged.
 	const modes = await loadPromotionModes(db, mailboxIds);
 	counts.promotionModes = activePromotionModes(modes);
 	const activeIds = Object.keys(counts.promotionModes);
 	if (activeIds.length > 0) {
-		const promotionRows = await db
-			.select({ mailboxId: messages.mailboxId, read: messages.read, projectId: messages.projectId, total: count() })
+		const categoryRows = await db
+			.select({ mailboxId: messages.mailboxId, category: messages.category, read: messages.read, projectId: messages.projectId, total: count() })
 			.from(messages)
 			.where(and(
 				inArray(messages.mailboxId, activeIds),
+				sql`${messages.category} IN ${CATEGORY_LIST}`,
 				eq(messages.direction, "inbound"),
 				eq(messages.status, "received"),
-				eq(messages.category, "promotions"),
 				or(isNull(messages.snoozedUntil), lte(messages.snoozedUntil, new Date())),
 			))
-			// Grouped in index order (snooze sits between read and project), so no temporary sort.
-			.groupBy(messages.mailboxId, messages.read, messages.snoozedUntil, messages.projectId);
-		applyPromotionCounts(counts, promotionRows, new Set(activeIds.filter((id) => modes.get(id) === "separate")), scope);
+			// Grouped in index order (category after mailbox, snooze between read and project), so no temporary sort.
+			.groupBy(messages.mailboxId, messages.category, messages.read, messages.snoozedUntil, messages.projectId);
+		applyCategoryCounts(counts, categoryRows, new Set(activeIds.filter((id) => modes.get(id) === "separate")), scope);
 	}
 
 	return NextResponse.json({ counts });

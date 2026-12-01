@@ -10,7 +10,8 @@ import { useSelectedMailbox } from "@/components/mailbox-provider";
 import { useListScope } from "@/components/list-scope-provider";
 import { useMessageCounts } from "@/hooks/use-message-counts";
 import { moveMessagesToCategory } from "@/lib/promotions/move-client";
-import { canMoveCategory, moveLeavesFolder, moveTargetFor, readerFolderOf } from "@/lib/promotions/move-utils";
+import { canMoveCategory, moveLabelKey, moveLeavesFolder, moveTargetsFor, readerFolderOf, type MoveTarget } from "@/lib/promotions/move-utils";
+import { CATEGORY_TARGET_ICONS } from "@/components/messages/category-target-icons";
 import { useCompose } from "@/components/compose/compose-context";
 import { MessageSourceDialog } from "@/components/messages/message-source-dialog";
 import { useMessageListVisibility } from "@/components/messages/message-list-visibility";
@@ -390,7 +391,7 @@ export function MessageActions({
 		}
 	}
 
-	// "Move to Promotions / Inbox" exists only where Promotions is on and the user has full access; off mailboxes see no change.
+	// "Move to General / Promotions / Transactions" exists only where categories are on and the user has full access; off mailboxes see no change.
 	const promotionMode = mailboxId ? counts.promotionModes?.[mailboxId] : undefined;
 	const readerFolder = readerFolderOf(pathname);
 	const canMoveToCategory = !!mailboxId && readerFolder !== "other" && canMoveCategory({
@@ -399,14 +400,14 @@ export function MessageActions({
 		direction,
 		status,
 	});
-	const categoryTarget = moveTargetFor(category);
-	async function onMoveCategory() {
+	const categoryTargets = moveTargetsFor(category);
+	async function onMoveCategory(target: MoveTarget) {
 		setPendingAction("category");
 		setError(null);
 		try {
-			const summary = await moveMessagesToCategory({ messageIds: [messageId], target: categoryTarget, mailboxId, senderAddress: senderKey });
+			const summary = await moveMessagesToCategory({ messageIds: [messageId], target, mailboxId, senderAddress: senderKey });
 			if (summary.moved === 0) return;
-			if (moveLeavesFolder(readerFolder, categoryTarget, promotionMode)) router.push(autoAdvance() ?? listHref);
+			if (moveLeavesFolder(readerFolder, target, promotionMode)) router.push(autoAdvance() ?? listHref);
 			router.refresh();
 		} finally {
 			setPendingAction(null);
@@ -589,14 +590,14 @@ export function MessageActions({
 							{t("common.snooze")}
 						</MessageActionMenuItem>
 					)}
-					{canMoveToCategory && (
-						<MessageActionMenuItem
-							icon={categoryTarget === "inbox" ? <Inbox size={iconSize} /> : <Tag size={iconSize} />}
-							onSelect={() => void onMoveCategory()}
-						>
-							{categoryTarget === "inbox" ? t("promotions.move.toInbox") : t("promotions.move.toPromotions")}
-						</MessageActionMenuItem>
-					)}
+					{canMoveToCategory && categoryTargets.map((target) => {
+						const Icon = CATEGORY_TARGET_ICONS[target];
+						return (
+							<MessageActionMenuItem key={target} icon={<Icon size={iconSize} />} onSelect={() => void onMoveCategory(target)}>
+								{t(moveLabelKey(target))}
+							</MessageActionMenuItem>
+						);
+					})}
 					{direction === "inbound" && (
 						<>
 							<MessageActionMenuItem

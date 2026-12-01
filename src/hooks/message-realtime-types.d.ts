@@ -5,7 +5,7 @@ export interface NewMessageEvent {
 	messageId: string;
 	subject: string | null;
 	/** Set for bulk mail the server filed as a promotion. */
-	category?: "promotions";
+	category?: "promotions" | "transactions";
 	type: "new_message";
 }
 

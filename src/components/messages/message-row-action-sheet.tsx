@@ -6,6 +6,8 @@ import type { ReactNode } from "react";
 import { Archive, ArchiveRestore, Check, CheckSquare2, ChevronLeft, ChevronRight, Clock, FolderInput, Inbox, Mail, MailOpen, ShieldAlert, ShieldCheck, Star, Tag, Trash2, Undo2, X } from "@/components/icons";
 import type { LucideIcon } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
+import { moveLabelKey } from "@/lib/promotions/move-utils";
+import { CATEGORY_TARGET_ICONS } from "./category-target-icons";
 import { Button } from "@/components/ui/button";
 import { alertDialog, confirmDestructive } from "@/components/ui/confirm-dialog";
 import { getUserTimeZone } from "@/lib/time/utils";
@@ -41,7 +43,7 @@ const MOVE_FOLDERS: Record<RowSheetMoveFolder, { labelKey: TranslationKey; icon:
 };
 
 /** Phone long-press menu for one list row: the quick actions up top, everything else below, label and snooze pickers as pages. */
-export function MessageRowActionSheet({ open, onOpenChange, message, party, onAction, onToggleStar, onSelect, onSnoozeChange, promotionTarget, onPromotionMove }: MessageRowActionSheetProps) {
+export function MessageRowActionSheet({ open, onOpenChange, message, party, onAction, onToggleStar, onSelect, onSnoozeChange, categoryTargets, onCategoryMove }: MessageRowActionSheetProps) {
 	const { t } = useLanguage();
 	// A label belongs to one mailbox: the sheet offers the labels of this message's own mailbox.
 	const { labels: scopeLabels } = useScopeLabels();
@@ -159,16 +161,17 @@ export function MessageRowActionSheet({ open, onOpenChange, message, party, onAc
 									</div>
 									{actions.snooze === "snooze" && <PageRow icon={Clock} label={t("common.snooze")} onClick={() => setPage("snooze")} />}
 									{actions.snooze === "unsnooze" && <Row icon={Clock} label={t("common.unsnooze")} onClick={unsnooze} />}
-									{promotionTarget && onPromotionMove && (
+									{onCategoryMove && (categoryTargets ?? []).map((target) => (
 										<Row
-											icon={promotionTarget === "inbox" ? Inbox : Tag}
-											label={promotionTarget === "inbox" ? t("promotions.move.toInbox") : t("promotions.move.toPromotions")}
+											key={target}
+											icon={CATEGORY_TARGET_ICONS[target]}
+											label={t(moveLabelKey(target))}
 											onClick={() => {
 												onOpenChange(false);
-												onPromotionMove();
+												onCategoryMove(target);
 											}}
 										/>
-									)}
+									))}
 									{labels.length > 0 && <PageRow icon={Tag} label={t("labels.labelAs")} onClick={() => setPage("label")} />}
 									{canMove && <PageRow icon={FolderInput} label={t("common.moveTo")} onClick={() => setPage("move")} />}
 									{actions.reportSpam && <Row icon={ShieldAlert} label={t("common.reportSpam")} onClick={() => run("spam")} />}

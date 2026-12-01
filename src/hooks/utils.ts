@@ -26,10 +26,10 @@ function setFolderParams(params: URLSearchParams, folder: MessageFolder, labelId
 		params.set("direction", "inbound");
 		params.set("status", "received");
 	}
-	if (folder === "promotions") {
+	if (folder === "promotions" || folder === "transactions") {
 		params.set("direction", "inbound");
 		params.set("status", "received");
-		params.set("category", "promotions");
+		params.set("category", folder);
 	}
 	else if (folder === "starred") params.set("starred", "true");
 	else if (folder === "snoozed") params.set("snoozed", "true");

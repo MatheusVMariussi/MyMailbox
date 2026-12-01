@@ -16,8 +16,9 @@ const CATEGORY_LABELS: Record<SubscriptionCategory, TranslationKey> = {
 	auto: "subscriptions.category.auto",
 	inbox: "subscriptions.category.inbox",
 	promotions: "subscriptions.category.promotions",
+	transactions: "subscriptions.category.transactions",
 };
-const CATEGORIES: SubscriptionCategory[] = ["auto", "inbox", "promotions"];
+const CATEGORIES: SubscriptionCategory[] = ["auto", "inbox", "promotions", "transactions"];
 
 const ACTION_LABELS: Record<SubscriptionRowAction, TranslationKey> = {
 	unsubscribe: "actions.unsubscribe",

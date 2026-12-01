@@ -48,16 +48,18 @@ export function parseNewMessageEvent(value: string): NewMessageEvent | null {
 			from: payload.from,
 			fromName: typeof payload.fromName === "string" ? payload.fromName : null,
 			subject: typeof payload.subject === "string" ? payload.subject : null,
-			...(payload.category === "promotions" ? { category: "promotions" as const } : {}),
+			...(payload.category === "promotions" || payload.category === "transactions" ? { category: payload.category } : {}),
 		};
 	} catch {
 		return null;
 	}
 }
 
-/** A promotion raises the Promotions unread count and nothing else; other mail keeps relying on the counts refetch the event triggers. */
+/** A promotion or a transaction raises its own unread count and nothing else; other mail keeps relying on the counts refetch the event triggers. */
 export function countsDeltaForNewMessage(event: NewMessageEvent): MessageCountsDelta | null {
-	return event.category === "promotions" ? { promotionsUnreadDelta: 1 } : null;
+	if (event.category === "promotions") return { promotionsUnreadDelta: 1 };
+	if (event.category === "transactions") return { transactionsUnreadDelta: 1 };
+	return null;
 }
 
 export async function showBrowserNewMessageNotification(event: NewMessageEvent): Promise<void> {

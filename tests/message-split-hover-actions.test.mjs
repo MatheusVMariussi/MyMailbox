@@ -56,6 +56,7 @@ import React from "react";
 function Icon(props) { return React.createElement("span", { "aria-hidden": "true", ...props }); }
 export const Archive = Icon;
 export const ArchiveRestore = Icon;
+export const Receipt = Icon;
 export const CalendarClock = Icon;
 export const ChevronLeft = Icon;
 export const ChevronRight = Icon;

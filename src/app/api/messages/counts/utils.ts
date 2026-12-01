@@ -1,6 +1,7 @@
 import type { MessageCounts, MessageFolder } from "@/hooks/types";
 import type { PromotionMode } from "@/lib/promotions/settings";
-import type { CountableFolder, MessageCountRow, MessageCountScope, PromotionCountRow } from "./types";
+import { isMessageCategory } from "@/lib/promotions/classify-utils";
+import type { CategoryCountRow, CountableFolder, MessageCountRow, MessageCountScope } from "./types";
 
 export function getMessageFolder(row: MessageCountRow): CountableFolder {
 	if (row.snoozedUntil && row.snoozedUntil > new Date()) return "snoozed";
@@ -18,6 +19,7 @@ export function createEmptyFolderCounts(): MessageCounts["folders"] {
 	return {
 		inbox: { total: 0, unread: 0 },
 		promotions: { total: 0, unread: 0 },
+		transactions: { total: 0, unread: 0 },
 		starred: { total: 0, unread: 0 },
 		snoozed: { total: 0, unread: 0 },
 		sent: { total: 0, unread: 0 },
@@ -86,27 +88,29 @@ export function buildMessageCounts(rows: MessageCountRow[], scope: MessageCountS
 }
 
 /**
- * Adds the promotions folder from its own grouped rows (received, unsnoozed, category promotions, only
- * for mailboxes whose mode is `show` or `separate`). Mailboxes in `separate` mode lose those rows from Inbox.
+ * Adds the category folders (promotions, transactions) from their own grouped rows (received, unsnoozed, only for
+ * mailboxes whose mode is `show` or `separate`). Mailboxes in `separate` mode lose those rows from Inbox.
  */
-export function applyPromotionCounts(
+export function applyCategoryCounts(
 	counts: MessageCounts,
-	rows: PromotionCountRow[],
+	rows: CategoryCountRow[],
 	separateIds: ReadonlySet<string>,
 	scope: MessageCountScope = {},
 ): void {
 	for (const row of rows) {
+		if (!isMessageCategory(row.category)) continue;
 		const weight = Number(row.total) || 0;
 		const separate = !!row.mailboxId && separateIds.has(row.mailboxId);
-		// A separate mailbox's promotions leave its projects' Inbox counts too, whatever the scope.
+		// A separate mailbox's categories leave its projects' Inbox counts too, whatever the scope.
 		const project = separate && row.projectId ? counts.projects?.[row.projectId] : undefined;
 		if (project) {
 			project.total -= weight;
 			if (!row.read) project.unread -= weight;
 		}
 		if (!inCountScope(row, scope)) continue;
-		counts.folders.promotions.total += weight;
-		if (!row.read) counts.folders.promotions.unread += weight;
+		const folder = counts.folders[row.category];
+		folder.total += weight;
+		if (!row.read) folder.unread += weight;
 		if (!separate) continue;
 		counts.folders.inbox.total -= weight;
 		if (!row.read) counts.folders.inbox.unread -= weight;
@@ -119,7 +123,7 @@ export function getFolderLabelCount(folder: MessageFolder, counts: MessageCounts
 	return counts[folder].unread;
 }
 
-/** The mailboxes with Promotions turned on, with their mode. The client builds its nav entry and row actions from this, so off mailboxes stay out. */
+/** The mailboxes with categories turned on, with their mode. The client builds its nav entry and row actions from this, so off mailboxes stay out. */
 export function activePromotionModes(modes: ReadonlyMap<string, PromotionMode>): Record<string, Exclude<PromotionMode, "off">> {
 	const active: Record<string, Exclude<PromotionMode, "off">> = {};
 	for (const [mailboxId, mode] of modes) if (mode !== "off") active[mailboxId] = mode;

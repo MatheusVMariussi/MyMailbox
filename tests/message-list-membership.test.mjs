@@ -118,7 +118,16 @@ test("promotions holds received, unsnoozed mail whose category is promotions, la
 	assert.equal(messageMatchesFolder(promo, "inbox", null, NOW), true);
 });
 
+test("transactions holds received, unsnoozed mail whose category is transactions", () => {
+	const order = state({ category: "transactions" });
+	assert.equal(messageMatchesFolder(order, "transactions", null, NOW), true);
+	assert.equal(messageMatchesFolder(state({ category: "promotions" }), "transactions", null, NOW), false);
+	assert.equal(messageMatchesFolder({ ...order, status: "archived" }, "transactions", null, NOW), false);
+	assert.equal(messageMatchesFolder(order, "promotions", null, NOW), false);
+});
+
 test("a promotions list request maps back to the promotions folder", () => {
 	assert.deepEqual(getListMembershipContext("direction=inbound&status=received&category=promotions"), { folder: "promotions" });
+	assert.deepEqual(getListMembershipContext("direction=inbound&status=received&category=transactions"), { folder: "transactions" });
 	assert.deepEqual(getListMembershipContext("direction=inbound&status=received"), { folder: "inbox" });
 });

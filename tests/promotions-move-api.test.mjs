@@ -182,3 +182,20 @@ test("a delegate with full access may move mail", async (t) => {
 	assert.equal((await move("shared", { category: "promotions" })).status, 200);
 	assert.equal(categories(database).shared, "promotions");
 });
+
+test("Transactions is a third destination: a move files the message, Always files the sender's other mail, and Inbox takes every category back", async (t) => {
+	const { database, add } = await fixture(t);
+	add("m1", {});
+	add("m2", { category: "promotions" });
+	add("m3", { category: "primary" });
+	add("m4", { category: "transactions" });
+	const moved = await move("m1", { category: "transactions", applyToSender: true });
+	assert.equal(moved.status, 200);
+	assert.deepEqual(moved.body, { category: "transactions", changed: 3, remainingOlder: 0 });
+	assert.deepEqual(categories(database), { m1: "transactions", m2: "transactions", m3: "transactions", m4: "transactions" });
+	assert.equal(database.db.prepare("SELECT category_override FROM mailbox_sender_preferences").get().category_override, "transactions");
+	add("p9", { category: "promotions" });
+	assert.equal((await prefer({ mailboxId: "a", senderAddress: "news@acme.com", category: "inbox" })).body.changed, 5);
+	assert.deepEqual(new Set(Object.values(categories(database))), new Set(["primary"]));
+	assert.equal((await move("m1", { category: "somewhere" })).status, 400);
+});

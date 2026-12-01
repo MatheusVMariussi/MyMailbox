@@ -2,6 +2,7 @@ import { and, count, desc, eq, gte, inArray, isNull, ne, or } from "drizzle-orm"
 import type { getDb } from "@/db";
 import { mailboxSenderPreferences, messages } from "@/db/schema";
 import { newId } from "@/lib/ids";
+import { MESSAGE_CATEGORIES, type CategoryOverride } from "@/lib/promotions/classify-utils";
 import { chunk, MAX_REFILE_ROWS, REFILE_CHUNK_SIZE, refileCutoff, type RefileTarget } from "@/lib/promotions/refile-utils";
 
 type Db = ReturnType<typeof getDb>;
@@ -13,8 +14,8 @@ function stillToMove(mailboxId: string, senderAddress: string, target: RefileTar
 		eq(messages.senderAddress, senderAddress),
 		eq(messages.direction, "inbound"),
 		eq(messages.status, "received"),
-		// `primary` counts as Inbox, so moving to Promotions changes null and primary rows, and moving to Inbox changes only promotions.
-		target === "promotions" ? or(isNull(messages.category), ne(messages.category, "promotions")) : eq(messages.category, "promotions"),
+		// `primary` counts as Inbox, so moving to a category changes every row outside it, and moving to Inbox changes only category rows.
+		target === "primary" ? inArray(messages.category, [...MESSAGE_CATEGORIES]) : or(isNull(messages.category), ne(messages.category, target)),
 	)!;
 }
 
@@ -43,7 +44,7 @@ export async function refileSenderMessages(db: Db, input: { mailboxId: string; s
 }
 
 /** Stores (or with null clears) the sender's override. Clearing never moves mail. */
-export async function setSenderOverride(db: Db, input: { mailboxId: string; senderAddress: string; override: "inbox" | "promotions" | null; userId: string }): Promise<void> {
+export async function setSenderOverride(db: Db, input: { mailboxId: string; senderAddress: string; override: CategoryOverride | null; userId: string }): Promise<void> {
 	const values = { categoryOverride: input.override, updatedByUserId: input.userId, updatedAt: new Date() };
 	if (input.override === null) {
 		await db.update(mailboxSenderPreferences).set(values)

@@ -17,7 +17,7 @@ export async function fetchSubscriptions(input: { mailboxId: string; offset: num
 }
 
 /** `category: null` is "Automatic": the rule is removed and mail stays where it is. */
-export async function saveSenderCategory(input: { mailboxId: string; senderAddress: string; category: "inbox" | "promotions" | null }): Promise<{ changed: number; remainingOlder: number }> {
+export async function saveSenderCategory(input: { mailboxId: string; senderAddress: string; category: "inbox" | "promotions" | "transactions" | null }): Promise<{ changed: number; remainingOlder: number }> {
 	const data = await readJson<{ changed?: number; remainingOlder?: number }>(await post("/api/subscriptions/preference", "PUT", input));
 	return { changed: Number(data.changed) || 0, remainingOlder: Number(data.remainingOlder) || 0 };
 }

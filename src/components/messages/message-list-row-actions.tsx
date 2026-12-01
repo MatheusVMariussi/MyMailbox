@@ -6,6 +6,8 @@ import clsx from "clsx";
 import { Archive, ArchiveRestore, Clock, Inbox, Mail, MailOpen, MoreVertical, ShieldCheck, Tag, Trash2, Undo2 } from "@/components/icons";
 import { MessageActionMenu, MessageActionMenuItem, MessageActionMenuSeparator } from "@/components/message-actions/action-menu";
 import { useLanguage } from "@/components/language-provider";
+import { moveLabelKey } from "@/lib/promotions/move-utils";
+import { CATEGORY_TARGET_ICONS } from "./category-target-icons";
 import { Button } from "@/components/ui/button";
 import { confirmDestructive } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -24,7 +26,7 @@ type PrimaryAction = {
 	disabled?: boolean;
 };
 
-function MessageListRowActionsComponent({ message, folder = "inbox", labelId, onAction, compact = false, active = false, onSnoozeChange, promotionTarget, onPromotionMove }: MessageListRowActionsProps) {
+function MessageListRowActionsComponent({ message, folder = "inbox", labelId, onAction, compact = false, active = false, onSnoozeChange, categoryTargets = [], onCategoryMove }: MessageListRowActionsProps) {
 	const { t } = useLanguage();
 	const [snoozeOpen, setSnoozeOpen] = useState(false);
 	const [snoozedUntil, setSnoozedUntil] = useState("");
@@ -41,9 +43,8 @@ function MessageListRowActionsComponent({ message, folder = "inbox", labelId, on
 	const canArchive = folder === "snoozed";
 	const canTrash = folder !== "spam" && folder !== "trash";
 	const canDeleteForever = folder === "spam" || folder === "trash";
-	const canMoveCategory = !!promotionTarget && !!onPromotionMove;
-	const moveCategoryLabel = promotionTarget === "inbox" ? t("promotions.move.toInbox") : t("promotions.move.toPromotions");
-	const MoveCategoryIcon = promotionTarget === "inbox" ? Inbox : Tag;
+	const moveTargets = onCategoryMove ? categoryTargets : [];
+	const canMoveCategory = moveTargets.length > 0;
 
 	function openSnooze() {
 		const presets = getSnoozePresets();
@@ -179,11 +180,14 @@ function MessageListRowActionsComponent({ message, folder = "inbox", labelId, on
 								{t("common.archive")}
 							</MessageActionMenuItem>
 						)}
-						{canMoveCategory && (
-							<MessageActionMenuItem icon={<MoveCategoryIcon className="h-4 w-4" />} onSelect={onPromotionMove}>
-								{moveCategoryLabel}
-							</MessageActionMenuItem>
-						)}
+						{moveTargets.map((target) => {
+							const Icon = CATEGORY_TARGET_ICONS[target];
+							return (
+								<MessageActionMenuItem key={target} icon={<Icon className="h-4 w-4" />} onSelect={() => onCategoryMove?.(target)}>
+									{t(moveLabelKey(target))}
+								</MessageActionMenuItem>
+							);
+						})}
 						{(canMarkRead || canSnooze || canArchive || canMoveCategory) && (canTrash || canDeleteForever) && <MessageActionMenuSeparator />}
 						{canTrash && (
 							<MessageActionMenuItem icon={<Trash2 className="h-4 w-4" />} destructive onSelect={() => void onAction("trash")}>
@@ -242,13 +246,17 @@ function MessageListRowActionsComponent({ message, folder = "inbox", labelId, on
 							</Button>
 						</Tooltip>
 					)}
-					{canMoveCategory && (
-						<Tooltip label={moveCategoryLabel}>
-							<Button type="button" variant="ghost" size="sm" onClick={onPromotionMove} aria-label={moveCategoryLabel}>
-								<MoveCategoryIcon className="h-4 w-4" />
-							</Button>
-						</Tooltip>
-					)}
+					{moveTargets.map((target) => {
+						const Icon = CATEGORY_TARGET_ICONS[target];
+						const label = t(moveLabelKey(target));
+						return (
+							<Tooltip key={target} label={label}>
+								<Button type="button" variant="ghost" size="sm" onClick={() => onCategoryMove?.(target)} aria-label={label}>
+									<Icon className="h-4 w-4" />
+								</Button>
+							</Tooltip>
+						);
+					})}
 					{canSnooze && (
 						<Tooltip label={snoozed ? t("common.unsnooze") : t("common.snooze")}>
 							<Button type="button" variant="ghost" size="sm" disabled={snoozing} onClick={() => {

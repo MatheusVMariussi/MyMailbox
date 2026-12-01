@@ -290,8 +290,9 @@ class SearchParser {
 			case "deliveredto":
 				return lower ? { kind: "deliveredto", value: lower } : "empty";
 			case "category":
-				if (/^promotions?$/.test(lower)) return { kind: "category", value: "promotions" };
-				if (/^(primary|inbox)$/.test(lower)) return { kind: "category", value: "primary" };
+				if (/^(promotions?|promocao|promocoes|promoção|promoções)$/.test(lower)) return { kind: "category", value: "promotions" };
+				if (/^(transactions?|transacao|transacoes|transação|transações)$/.test(lower)) return { kind: "category", value: "transactions" };
+				if (/^(primary|inbox|geral|general)$/.test(lower)) return { kind: "category", value: "primary" };
 				return null;
 			case "after":
 			case "newer":
