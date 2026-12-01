@@ -266,6 +266,14 @@
         "CREATE INDEX `oauth_states_expires_idx` ON `oauth_states` (`expires_at`);",
         "CREATE INDEX `oauth_states_user_idx` ON `oauth_states` (`user_id`);"
       ]
+    },
+    {
+      "name": "0004_mailbox_appearance.sql",
+      "statements": [
+        "CREATE TABLE `mailbox_appearance` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`user_id` text NOT NULL,\n\t`mailbox_id` text NOT NULL,\n\t`color` text,\n\t`tag` text,\n\t`updated_at` integer NOT NULL,\n\tFOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade,\n\tFOREIGN KEY (`mailbox_id`) REFERENCES `mailboxes`(`id`) ON UPDATE no action ON DELETE cascade\n);",
+        "CREATE UNIQUE INDEX `mailbox_appearance_user_mailbox_idx` ON `mailbox_appearance` (`user_id`,`mailbox_id`);",
+        "CREATE INDEX `mailbox_appearance_mailbox_idx` ON `mailbox_appearance` (`mailbox_id`);"
+      ]
     }
   ]
 }

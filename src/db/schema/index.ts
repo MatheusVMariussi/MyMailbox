@@ -945,6 +945,26 @@ export const mailboxPromotionSettings = sqliteTable(
 );
 
 /** Per-sender override ("always Inbox" / "always Promotions") and unsubscribe record, keyed on the exact sender address. */
+/**
+ * How one user tells a mailbox apart in mixed lists ("All inboxes"): a colour from the project palette
+ * and a short tag shown on each row. Per user, so whoever shares a mailbox picks their own.
+ */
+export const mailboxAppearance = sqliteTable(
+	"mailbox_appearance",
+	{
+		id: text("id").primaryKey(),
+		userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+		mailboxId: text("mailbox_id").notNull().references(() => mailboxes.id, { onDelete: "cascade" }),
+		color: text("color"),
+		tag: text("tag"),
+		updatedAt: timestamp("updated_at").notNull().$defaultFn(() => new Date()),
+	},
+	(t) => [
+		uniqueIndex("mailbox_appearance_user_mailbox_idx").on(t.userId, t.mailboxId),
+		index("mailbox_appearance_mailbox_idx").on(t.mailboxId),
+	],
+);
+
 export const mailboxSenderPreferences = sqliteTable(
 	"mailbox_sender_preferences",
 	{

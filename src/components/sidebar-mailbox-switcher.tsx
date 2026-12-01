@@ -14,7 +14,7 @@ import { useSelectedMailbox } from "./mailbox-provider";
 import { useSidebar } from "./sidebar-state";
 import { ALL_INBOXES_VALUE, formatUnread, getCurrentEntry, getSwitcherEntries } from "./sidebar-mailbox-switcher-utils";
 import type { SwitcherEntry } from "./sidebar-mailbox-switcher-utils";
-import { ProviderChip } from "./provider-chip";
+import { MailboxSourceChip } from "./mailbox-source-chip";
 
 function EntryAvatar({ entry, size }: { entry: SwitcherEntry; size: "xs" | "small" }) {
 	if (!entry.mailbox) {
@@ -92,7 +92,7 @@ export function SidebarMailboxSwitcher() {
 			<span className="min-w-0 flex-1">
 				<span className="flex min-w-0 items-center gap-1.5">
 					<span className="truncate text-sm font-medium leading-5 text-ink">{current.name}</span>
-					<ProviderChip provider={current.mailbox?.provider} />
+					<MailboxSourceChip mailbox={current.mailbox} />
 				</span>
 				<span className="block truncate font-mono text-[11px] leading-4 text-ink-muted">{subtitle}</span>
 			</span>
@@ -131,7 +131,7 @@ export function SidebarMailboxSwitcher() {
 								<span className="min-w-0 flex-1">
 									<span className="flex items-center gap-1.5">
 										<span className="truncate text-sm font-medium text-neutral-900">{entry.name}</span>
-										<ProviderChip provider={entry.mailbox?.provider} />
+										<MailboxSourceChip mailbox={entry.mailbox} />
 										{entry.mailbox?.type === "shared" && (
 											<UsersRound className="h-3.5 w-3.5 shrink-0 text-accent" role="img" aria-label={t("account.sharedInbox")} />
 										)}

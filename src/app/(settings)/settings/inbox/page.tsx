@@ -1,5 +1,6 @@
 import { getServerTranslator } from "@/lib/i18n/server";
 import { AppearanceSettings } from "@/components/settings/appearance-settings";
+import { MailboxAppearanceSettings } from "@/components/settings/mailbox-appearance-settings";
 import { InboxThreadingSettings } from "@/components/settings/inbox-threading-settings";
 import { RemoteContentSettings } from "@/components/settings/remote-content-settings";
 import { RecipientAddressSettings } from "@/components/settings/recipient-address-settings";
@@ -30,6 +31,13 @@ export default async function SettingsInboxPage() {
 							<p className="mt-1 text-sm text-neutral-500">{t("settingsPage.inbox.appearanceDescription")}</p>
 						</div>
 						<AppearanceSettings />
+					</div>
+					<div className="py-6 first:pt-0 last:pb-0">
+						<div className="mb-4">
+							<h3 className="text-base font-semibold text-neutral-900">{t("settingsPage.inbox.mailboxColors")}</h3>
+							<p className="mt-1 text-sm text-neutral-500">{t("settingsPage.inbox.mailboxColorsDescription")}</p>
+						</div>
+						<MailboxAppearanceSettings />
 					</div>
 					<div className="py-6 first:pt-0 last:pb-0">
 						<div className="mb-4">

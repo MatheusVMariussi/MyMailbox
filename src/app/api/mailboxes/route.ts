@@ -12,12 +12,13 @@ import { ensureMailboxDomainRouting, getMailboxDomainAddresses } from "@/lib/mai
 import { normalizeRecipientLocalPart } from "@/lib/email/recipient-address";
 import { ensurePersonalMailbox } from "./utils";
 import { managedDomainsWhere } from "@/lib/domains/external";
+import { listMailboxAppearance } from "@/lib/mailboxes/appearance";
 
 export async function GET(request: Request) {
 	const env = getEnv();
 	const user = await requireUser(env, request);
 	const db = getDb(env);
-	const rows = await ensurePersonalMailbox(env, db, user);
+	const [rows, appearance] = await Promise.all([ensurePersonalMailbox(env, db, user), listMailboxAppearance(db, user.id)]);
 	return NextResponse.json({
 		mailboxes: await Promise.all(rows.map(async (mailbox) => ({
 			...mailbox,
@@ -25,6 +26,7 @@ export async function GET(request: Request) {
 				? { displayName: user.name, hasAvatar: !!user.avatarKey }
 				: {}),
 			senderAddresses: await getMailboxDomainAddresses(db, mailbox),
+			appearance: appearance.get(mailbox.id) ?? null,
 		}))),
 	});
 }

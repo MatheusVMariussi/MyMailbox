@@ -78,7 +78,7 @@ import { getUserTimeZone, zonedDateFields } from "@/lib/time/utils";
 import { moveMessagesToCategory } from "@/lib/promotions/move-client";
 import { canMoveCategory, moveTargetFor, showsPromotionChip } from "@/lib/promotions/move-utils";
 import { hasActivePromotions, mergeUnreadDeltas, negateUnreadDeltas, unreadDeltas, type UnreadDeltas } from "@/lib/promotions/ui-utils";
-import { ProviderChip } from "@/components/provider-chip";
+import { MailboxSourceChip } from "@/components/mailbox-source-chip";
 
 const pageSize = 25;
 
@@ -150,7 +150,7 @@ function MessageListRowComponent({
 	project,
 	cursor = false,
 	selectionMode = false,
-	sourceProvider = null,
+	sourceMailbox = null,
 }: MessageListRowProps) {
 	const { t } = useLanguage();
 	const Icon = config.icon;
@@ -335,7 +335,7 @@ function MessageListRowComponent({
 						)}
 						<NoteBadge count={message.noteCount} className="shrink-0" />
 						{promotionChip}
-						<ProviderChip provider={sourceProvider} className="ms-2" />
+						<MailboxSourceChip mailbox={sourceMailbox} className="ms-2" />
 						<span className="ml-auto flex shrink-0 items-center gap-1.5 pl-1">
 							{message.hasAttachments && <Paperclip className="h-3.5 w-3.5 text-ink-muted" role="img" aria-label={t("list.hasAttachments")} />}
 							{starred && <Star className="h-3.5 w-3.5 fill-warm text-warm" role="img" aria-label={t("list.starred")} />}
@@ -469,7 +469,7 @@ function MessageListRowComponent({
 					<span className="text-ink-muted"> - {getMessagePreview(rowMessage, config.folder, t)}</span>
 				</Link>
 				{promotionChip}
-				<ProviderChip provider={sourceProvider} className="ms-2" />
+				<MailboxSourceChip mailbox={sourceMailbox} className="ms-2" />
 				{message.hasAttachments && <Paperclip className="ml-2 h-3.5 w-3.5 shrink-0 text-ink-muted" role="img" aria-label={t("list.hasAttachments")} />}
 			</span>
 			<time
@@ -604,7 +604,7 @@ export function MessageFolderPage({
 	const { projects } = useProjects();
 	const projectsById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
 	// In "All inboxes" a row says when it came from a connected account (Gmail).
-	const providerByMailbox = useMemo(() => new Map(accessibleMailboxes.map((mailbox) => [mailbox.id, mailbox.provider ?? null])), [accessibleMailboxes]);
+	const mailboxById = useMemo(() => new Map(accessibleMailboxes.map((mailbox) => [mailbox.id, mailbox])), [accessibleMailboxes]);
 	const scopeProject = scope.projectId ? projectsById.get(scope.projectId) : undefined;
 	const getPromotionMode = useCallback((message: Message): "show" | "separate" | undefined => counts.promotionModes?.[message.mailboxId ?? ""], [counts.promotionModes]);
 	// Only received mail in Inbox or Promotions moves between them, in mailboxes with Promotions on that the user manages.
@@ -1036,7 +1036,7 @@ export function MessageFolderPage({
 							project={message.projectId ? projectsById.get(message.projectId) : undefined}
 							cursor={message.id === cursorRowId}
 							selectionMode={selectedIds.length > 0}
-							sourceProvider={scope.mailboxId ? null : providerByMailbox.get(message.mailboxId ?? "")}
+							sourceMailbox={scope.mailboxId ? null : mailboxById.get(message.mailboxId ?? "")}
 						/>
 					))}
 				</div>

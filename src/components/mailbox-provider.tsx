@@ -9,6 +9,7 @@ import {
 	useState,
 } from "react";
 import type { ReactNode } from "react";
+import type { MailboxAppearance } from "@/lib/mailboxes/appearance-utils";
 import {
 	clearMailboxesCache,
 	fetchMailboxOptions,
@@ -44,6 +45,8 @@ export type MailboxOption = {
 	senderAddresses?: string[];
 	/** "gmail" for a connected account's mailbox: it sends and syncs through Gmail. */
 	provider?: "gmail" | null;
+	/** This user's colour and tag for the mailbox in mixed lists (Settings → Inbox). */
+	appearance?: MailboxAppearance | null;
 };
 
 type MailboxContextValue = {

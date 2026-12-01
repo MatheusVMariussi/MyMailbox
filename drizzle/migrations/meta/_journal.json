@@ -29,6 +29,13 @@
       "when": 1795834153092,
       "tag": "0003_connected_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796090996557,
+      "tag": "0004_mailbox_appearance",
+      "breakpoints": true
     }
   ]
 }

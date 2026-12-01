@@ -4,6 +4,7 @@ import type { Dispatch, ReactNode, SetStateAction } from "react";
 import type { Message, MessageFolder } from "@/hooks/types";
 import type { BulkMessageAction } from "@/app/api/messages/bulk/types";
 import type { NavLabel } from "@/components/dashboard-nav-types";
+import type { MailboxSource } from "@/components/mailbox-source-chip";
 
 export type MessageFolderConfig = {
 	folder: MessageFolder;
@@ -49,8 +50,8 @@ export type MessageListRowProps = {
 	cursor?: boolean;
 	/** Some row is checked, so every row shows its checkbox instead of its project dot. */
 	selectionMode?: boolean;
-	/** The row's mailbox belongs to a connected account, shown while several inboxes are listed together. */
-	sourceProvider?: "gmail" | null;
+	/** The row's mailbox, while several inboxes are listed together: its chip says where the mail came from. */
+	sourceMailbox?: MailboxSource | null;
 };
 
 export type RowMessageAction = "archive" | "trash" | "read" | "unread" | "inbox" | "delete" | "spam" | "label" | "unlabel" | "move";

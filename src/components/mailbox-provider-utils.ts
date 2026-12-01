@@ -71,6 +71,7 @@ function toMailboxOptions(data: unknown): MailboxOption[] {
 		isPrimary: m.isPrimary,
 		senderAddresses: m.senderAddresses,
 		provider: m.provider ?? null,
+		appearance: m.appearance ?? null,
 	}));
 }
 
