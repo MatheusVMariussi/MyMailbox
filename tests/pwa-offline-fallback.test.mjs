@@ -8,7 +8,7 @@ import vm from "node:vm";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const source = readFileSync(join(root, "public/sw.js"), "utf8");
 
-function loadWorker({ networkFetch = async () => new Response("ok"), cached = new Map(), addAll, existing = [], inCache = false, preload, hostname = "mail.example.com", stored = new Map() } = {}) {
+function loadWorker({ networkFetch = async () => new Response("ok"), cached = new Map(), addAll, existing = [], inCache = false, preload, hostname = "mail.example.com", stored = new Map(), windows = [] } = {}) {
 	const listeners = new Map();
 	const calls = { addAll: [], add: [], put: [], match: [], network: [], deleted: [], opened: [], preload: 0 };
 	const cache = {
@@ -58,7 +58,7 @@ function loadWorker({ networkFetch = async () => new Response("ok"), cached = ne
 	const self = {
 		addEventListener: (type, listener) => listeners.set(type, listener),
 		skipWaiting: () => {},
-		clients: { claim: async () => {} },
+		clients: { claim: async () => {}, matchAll: async () => windows },
 		registration: preload ? { navigationPreload: { enable: async () => calls.preload++ } } : {},
 		location: { origin: `https://${hostname}`, hostname },
 	};
@@ -374,4 +374,81 @@ test("a shell whose build files are already gone is not stored, keeping the prev
 	await responded;
 	await settle(pending);
 	assert.equal(stored.has("https://mail.example.com/inbox"), false);
+});
+
+/** A worker whose network serves `page` for navigations and 200 (or `fileStatus(url)`) for build files. */
+function buildWorker({ page, fileStatus = () => 200, stored = new Map(), cached = new Map(), windows = [] }) {
+	const files = [];
+	const worker = loadWorker({
+		stored,
+		cached,
+		windows,
+		networkFetch: async (request) => {
+			const url = typeof request === "string" ? request : request.url;
+			if (url.startsWith("/_next/static/")) {
+				files.push(url);
+				return basic(new Response("js", { status: fileStatus(url) }));
+			}
+			return basic(html(page));
+		},
+	});
+	return { ...worker, files };
+}
+
+async function openInbox(listeners) {
+	let responded;
+	const pending = [];
+	listeners.get("fetch")({ request: { url: "https://mail.example.com/inbox", mode: "navigate", method: "GET" }, respondWith: (value) => (responded = value), waitUntil: (value) => pending.push(value) });
+	await responded;
+	await settle(pending);
+}
+
+const shellOf = (...files) => `<html>${files.map((file) => `<script type="module" src="${file}"></script>`).join("")}</html>`;
+
+test("build files are kept as they arrive, so a start cut short still makes progress", async () => {
+	const { listeners, stored } = buildWorker({
+		page: shellOf("/_next/static/chunks/a-new.js", "/_next/static/chunks/b-new.js"),
+		fileStatus: (url) => (url.includes("b-new") ? 404 : 200),
+	});
+	await openInbox(listeners);
+	assert.ok(stored.has("/_next/static/chunks/a-new.js"), "the file that arrived is kept for the next start");
+	assert.equal(stored.has("https://mail.example.com/inbox"), false, "the shell waits for every file");
+});
+
+test("a start only fetches the build files the device does not have yet", async () => {
+	const stored = new Map([["/_next/static/chunks/a-new.js", new Response("js")]]);
+	const { listeners, files } = buildWorker({ page: shellOf("/_next/static/chunks/a-new.js", "/_next/static/chunks/b-new.js"), stored });
+	await openInbox(listeners);
+	assert.deepEqual(files, ["/_next/static/chunks/b-new.js"]);
+	assert.ok(stored.has("https://mail.example.com/inbox"));
+});
+
+test("replacing the shell of another build tells the open windows, with the new build's files", async () => {
+	const received = [];
+	const window = { postMessage: (message) => received.push(message) };
+	const stored = new Map([["https://mail.example.com/inbox", html(shellOf("/_next/static/chunks/index-old.js"))]]);
+	const { listeners } = buildWorker({ page: shellOf("/_next/static/chunks/index-new.js"), stored, windows: [window] });
+	await openInbox(listeners);
+	// Messages come from the worker's sandbox (another realm): compare their content.
+	assert.deepEqual(JSON.parse(JSON.stringify(received)), [{ type: "mymailbox:new-version", files: ["/_next/static/chunks/index-new.js"] }]);
+
+	// A window that loaded after the announcement asks for it.
+	const late = [];
+	listeners.get("message")({ data: { type: "mymailbox:new-version-query" }, source: { postMessage: (message) => late.push(message) } });
+	assert.deepEqual(JSON.parse(JSON.stringify(late)), [{ type: "mymailbox:new-version", files: ["/_next/static/chunks/index-new.js"] }]);
+});
+
+test("storing the same build again, or a first shell, tells nobody", async () => {
+	const received = [];
+	const window = { postMessage: (message) => received.push(message) };
+	const same = shellOf("/_next/static/chunks/index-same.js");
+	const stored = new Map([["https://mail.example.com/inbox", html(same)]]);
+	const { listeners } = buildWorker({ page: same, stored, windows: [window] });
+	await openInbox(listeners);
+	const fresh = buildWorker({ page: same, windows: [window] });
+	await openInbox(fresh.listeners);
+	assert.deepEqual(received, []);
+	const asked = [];
+	listeners.get("message")({ data: { type: "mymailbox:new-version-query" }, source: { postMessage: (message) => asked.push(message) } });
+	assert.deepEqual(asked, [], "nothing newer to report");
 });

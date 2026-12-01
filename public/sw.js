@@ -11,8 +11,16 @@ const MAX_STATIC_ENTRIES = 600;
 // Build files a page names (script and style tags, and the RSC payload's client chunks).
 const BUILD_FILE = /\/_next\/static\/[A-Za-z0-9_\-.\/]+\.(?:js|css|woff2?)/g;
 const MAX_SHELL_FILES = 300;
+// Build files fetched at once while a shell is stored.
+const FETCH_CONCURRENCY = 6;
 const OWN_CACHES = [OFFLINE_CACHE, SHELL_CACHE, STATIC_CACHE];
 const OWN_PREFIXES = [OFFLINE_CACHE_PREFIX, SHELL_CACHE_PREFIX, STATIC_CACHE_PREFIX];
+// Told to the app's windows once a newer build's shell is on the device, and to a window that asks after
+// loading (src/components/pwa-service-worker-utils.ts holds the same names).
+const NEW_VERSION_MESSAGE = "mymailbox:new-version";
+const NEW_VERSION_QUERY = "mymailbox:new-version-query";
+// The build files of the newest shell this worker stored over an older one.
+let newestBuild = null;
 
 // The mail views. Their HTML is the same shell for every account: the dashboard renders on the client
 // after the session check, so the page holds the installation's name, icon and language, never mail.
@@ -57,23 +65,52 @@ async function pruneStatic(cache) {
 	await Promise.all(keys.slice(0, Math.max(0, keys.length - MAX_STATIC_ENTRIES)).map((key) => cache.delete(key)));
 }
 
-// A shell is stored only once every build file it names is on the device: a later start may come after
-// one more deploy, when the server no longer has this build's files. If one cannot be fetched (a deploy
-// in between), the previous shell stays.
-async function storeShell(key, response) {
-	const html = await response.clone().text();
-	const files = [...new Set(html.match(BUILD_FILE) || [])].slice(0, MAX_SHELL_FILES);
-	const statics = await caches.open(STATIC_CACHE);
+function buildFiles(html) {
+	return [...new Set(html.match(BUILD_FILE) || [])].slice(0, MAX_SHELL_FILES);
+}
+
+function sameFiles(left, right) {
+	return left.length === right.length && left.every((file) => right.includes(file));
+}
+
+// Each file is kept as soon as it arrives: an app closed before the last one (a new build is about a hundred
+// files) leaves only the rest for its next start, instead of starting over. Returns whether any was fetched.
+async function fetchBuildFiles(statics, files) {
 	const missing = [];
 	for (const file of files) if (!(await statics.match(file))) missing.push(file);
-	const fetched = await Promise.all(missing.map(async (file) => {
-		const answer = await fetch(file);
-		if (answer.status !== 200) throw new Error(`${file} answered ${answer.status}`);
-		return [file, answer];
-	}));
-	await Promise.all(fetched.map(([file, answer]) => statics.put(file, answer)));
-	if (fetched.length) await pruneStatic(statics);
-	await (await caches.open(SHELL_CACHE)).put(key, response);
+	let next = 0;
+	const worker = async () => {
+		while (next < missing.length) {
+			const file = missing[next++];
+			const answer = await fetch(file);
+			if (answer.status !== 200) throw new Error(`${file} answered ${answer.status}`);
+			await statics.put(file, answer);
+		}
+	};
+	await Promise.all(Array.from({ length: Math.min(FETCH_CONCURRENCY, missing.length) }, worker));
+	return missing.length > 0;
+}
+
+async function announceNewVersion(files) {
+	newestBuild = files;
+	const windows = await self.clients.matchAll({ type: "window" });
+	for (const client of windows) client.postMessage({ type: NEW_VERSION_MESSAGE, files });
+}
+
+// A shell is stored only once every build file it names is on the device: a later start may come after
+// one more deploy, when the server no longer has this build's files. If one cannot be fetched (a deploy
+// in between), the previous shell stays. Replacing a shell of another build tells the open windows, so a
+// window still running the old build can offer to reload.
+async function storeShell(key, response) {
+	const html = await response.clone().text();
+	const files = buildFiles(html);
+	const statics = await caches.open(STATIC_CACHE);
+	if (await fetchBuildFiles(statics, files)) await pruneStatic(statics);
+	const shells = await caches.open(SHELL_CACHE);
+	const previous = await shells.match(key);
+	const newer = !!previous && !sameFiles(buildFiles(await previous.text()), files);
+	await shells.put(key, response);
+	if (newer) await announceNewVersion(files);
 }
 
 // A mail view opens from the stored shell at once and the network refreshes it for the next start
@@ -166,6 +203,8 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("message", (event) => {
 	if (event.data?.type === "SKIP_WAITING") self.skipWaiting();
+	// A window that loaded after the announcement (or before its listener was ready) asks for it.
+	if (event.data?.type === NEW_VERSION_QUERY && newestBuild) event.source?.postMessage({ type: NEW_VERSION_MESSAGE, files: newestBuild });
 });
 
 const DEFAULT_NOTIFICATION = {
