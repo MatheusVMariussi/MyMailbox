@@ -40,3 +40,21 @@ export function MailboxSourceChip({ mailbox, className }: { mailbox: MailboxSour
 		</span>
 	);
 }
+
+/**
+ * A thin bar in the mailbox's colour at a row's leading edge, so a list that mixes mailboxes scans by mailbox.
+ * Only for a mailbox with a colour; its chip names the mailbox, so the bar is decoration. The row must be
+ * positioned, and `className` places the bar horizontally.
+ */
+export function MailboxSourceBar({ mailbox, className }: { mailbox: MailboxSource | null | undefined; className?: string }) {
+	const color = mailbox?.appearance?.color;
+	if (!color) return null;
+	return (
+		<span
+			aria-hidden="true"
+			data-mailbox-bar=""
+			className={cn("pointer-events-none absolute inset-y-2 w-[3px] rounded-full", className)}
+			style={{ backgroundColor: color }}
+		/>
+	);
+}

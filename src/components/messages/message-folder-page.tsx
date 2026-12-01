@@ -78,7 +78,7 @@ import { getUserTimeZone, zonedDateFields } from "@/lib/time/utils";
 import { moveMessagesToCategory } from "@/lib/promotions/move-client";
 import { canMoveCategory, moveTargetFor, showsPromotionChip } from "@/lib/promotions/move-utils";
 import { hasActivePromotions, mergeUnreadDeltas, negateUnreadDeltas, unreadDeltas, type UnreadDeltas } from "@/lib/promotions/ui-utils";
-import { MailboxSourceChip } from "@/components/mailbox-source-chip";
+import { MailboxSourceBar, MailboxSourceChip } from "@/components/mailbox-source-chip";
 
 const pageSize = 25;
 
@@ -151,6 +151,7 @@ function MessageListRowComponent({
 	cursor = false,
 	selectionMode = false,
 	sourceMailbox = null,
+	showSourceBar = false,
 }: MessageListRowProps) {
 	const { t } = useLanguage();
 	const Icon = config.icon;
@@ -292,6 +293,8 @@ function MessageListRowComponent({
 				}}
 			>
 				{highlighted && <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-accent" />}
+				{/* The open row's edge belongs to the accent bar; every other row of a mixed list shows its mailbox's colour. */}
+				{showSourceBar && !highlighted && <MailboxSourceBar mailbox={sourceMailbox} className="left-1" />}
 				{/* The project dot holds the leading slot; the checkbox takes it over on hover, focus and in selection mode.
 				    Without hover (phones) the checkbox always shows, with a 40px hit area, and the dot sits by the sender. */}
 				<label className="relative z-10 mt-0.5 flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center [@media(hover:none)]:-mx-2.5 [@media(hover:none)]:-mb-2.5 [@media(hover:none)]:-mt-2 [@media(hover:none)]:box-content [@media(hover:none)]:h-5 [@media(hover:none)]:w-5 [@media(hover:none)]:p-2.5">
@@ -417,6 +420,7 @@ function MessageListRowComponent({
 	);
 	const content = (
 		<>
+			{showSourceBar && <MailboxSourceBar mailbox={sourceMailbox} className="left-2" />}
 			{config.folder === "inbox" && message.direction === "inbound" && (
 				<Tooltip label={starred ? t("list.starred") : t("list.notStarred")}>
 					<Button
@@ -603,6 +607,8 @@ export function MessageFolderPage({
 	const projectsById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
 	// In "All inboxes" a row says when it came from a connected account (Gmail).
 	const mailboxById = useMemo(() => new Map(accessibleMailboxes.map((mailbox) => [mailbox.id, mailbox])), [accessibleMailboxes]);
+	// Only a list that mixes mailboxes paints each row's mailbox colour: with one mailbox every row would match.
+	const listsSeveralMailboxes = !scope.mailboxId && accessibleMailboxes.length > 1;
 	const scopeProject = scope.projectId ? projectsById.get(scope.projectId) : undefined;
 	const getPromotionMode = useCallback((message: Message): "show" | "separate" | undefined => counts.promotionModes?.[message.mailboxId ?? ""], [counts.promotionModes]);
 	// Only received mail in Inbox or Promotions moves between them, in mailboxes with Promotions on that the user manages.
@@ -1019,6 +1025,7 @@ export function MessageFolderPage({
 							cursor={message.id === cursorRowId}
 							selectionMode={selectedIds.length > 0}
 							sourceMailbox={scope.mailboxId ? null : mailboxById.get(message.mailboxId ?? "")}
+							showSourceBar={listsSeveralMailboxes}
 						/>
 					))}
 				</div>

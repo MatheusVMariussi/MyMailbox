@@ -52,6 +52,8 @@ export type MessageListRowProps = {
 	selectionMode?: boolean;
 	/** The row's mailbox, while several inboxes are listed together: its chip says where the mail came from. */
 	sourceMailbox?: MailboxSource | null;
+	/** The list mixes several mailboxes: a thin bar in the row's mailbox colour marks its leading edge. */
+	showSourceBar?: boolean;
 };
 
 export type RowMessageAction = "archive" | "trash" | "read" | "unread" | "inbox" | "delete" | "spam" | "label" | "unlabel" | "move";
