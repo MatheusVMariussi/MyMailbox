@@ -10,11 +10,20 @@ export function toSenderAddress(from: string): string | null {
 	return address && address.length <= MAX_SENDER_ADDRESS ? address : null;
 }
 
+/** What `messages.category` can say besides "not classified" (null) and the manual "not a category" marker (`primary`). */
+export type MessageCategory = "promotions" | "transactions";
+/** A per-sender choice: always the inbox, or always one category. */
+export type CategoryOverride = "inbox" | MessageCategory;
+
 /**
- * The user's per-sender override beats headers; discussion lists and plain mail are never
- * promotions; people the user wrote to (manual or outbound contacts) belong in Inbox.
+ * The user's per-sender override beats everything; people the user wrote to (manual or outbound contacts)
+ * belong in the inbox; then orders, payments and deliveries (`transactional`, see transactional-mail.ts) beat
+ * the marketing headers, since store receipts often carry List-Unsubscribe; discussion lists and plain mail
+ * are never promotions.
  */
-export function decideCategory(input: { verdict: BulkMailVerdict; override?: "inbox" | "promotions" | null; correspondent?: boolean }): "promotions" | null {
-	if (input.override) return input.override === "promotions" ? "promotions" : null;
-	return input.verdict.kind === "marketing" && !input.correspondent ? "promotions" : null;
+export function decideCategory(input: { verdict: BulkMailVerdict; transactional?: boolean; override?: CategoryOverride | null; correspondent?: boolean }): MessageCategory | null {
+	if (input.override) return input.override === "inbox" ? null : input.override;
+	if (input.correspondent) return null;
+	if (input.transactional) return "transactions";
+	return input.verdict.kind === "marketing" ? "promotions" : null;
 }

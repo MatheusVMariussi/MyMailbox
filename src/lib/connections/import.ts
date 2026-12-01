@@ -10,13 +10,15 @@ import { buildNewMessageNotification } from "@/lib/email/inbound-notification";
 import { buildSnippet, parseRawMime } from "@/lib/email/parse";
 import { normalizeMessageId } from "@/lib/email/thread-lookup";
 import { resolveThreadId } from "@/lib/email/threading";
+import { detectTransactionalMail } from "@/lib/email/transactional-mail";
 import { extractUnsubscribeLinkFromBody, extractUnsubscribeUrlFromRaw } from "@/lib/email/unsubscribe";
 import { newId } from "@/lib/ids";
 import { addMessageLabels } from "@/lib/labels/service";
 import { resolveProjectSafely } from "@/lib/projects/service";
-import { toSenderAddress } from "@/lib/promotions/classify-utils";
+import { findSenderOverride } from "@/lib/promotions/classify";
+import { toSenderAddress, type CategoryOverride } from "@/lib/promotions/classify-utils";
 import { getMailboxNotificationUserIds, notifyUsersOfNewMessage } from "@/lib/realtime/utils";
-import { categoryFromLabels, directionFromLabels, localStateFromLabels } from "./remote-state-utils";
+import { categoryOfConnectedMail, directionFromLabels, localStateFromLabels } from "./remote-state-utils";
 import type { ConnectedProviderKind, RemoteMessageContent } from "./provider-types";
 
 export type ImportTarget = {
@@ -59,6 +61,18 @@ async function findOwnSend(db: AppDatabase, mailboxId: string, providerMessageId
  * auto-reply and domain rules do not apply). `remoteLabelToLocal` maps the provider's user labels to the
  * mailbox's labels. Only incremental mail is announced (`notify`); the first import is silent.
  */
+/** The user's category choice for the sender; a failed lookup leaves the decision to the message and Gmail. */
+async function senderOverrideOf(db: AppDatabase, mailboxId: string, fromAddr: string): Promise<CategoryOverride | null> {
+	const senderAddress = toSenderAddress(fromAddr);
+	if (!senderAddress) return null;
+	try {
+		return await findSenderOverride(db, mailboxId, senderAddress);
+	} catch (error) {
+		console.error(`Sender override lookup failed for mailbox ${mailboxId}`, error);
+		return null;
+	}
+}
+
 export async function importConnectedMessage(
 	env: CloudflareEnv,
 	db: AppDatabase,
@@ -89,6 +103,9 @@ export async function importConnectedMessage(
 
 	const state = localStateFromLabels(remote.labels, direction);
 	const fromAddr = parsed.fromAddr ?? "";
+	const category = direction === "inbound"
+		? categoryOfConnectedMail(remote.labels, !!detectTransactionalMail({ subject: parsed.subject, html: parsed.html }), await senderOverrideOf(db, target.mailboxId, fromAddr))
+		: null;
 	const toAddr = parsed.toAddr ?? target.accountEmail;
 	const createdAt = remote.receivedAt ?? parsed.date ?? new Date();
 	const project = await resolveProjectSafely(db, target.userId, target.accountEmail);
@@ -130,7 +147,7 @@ export async function importConnectedMessage(
 			inReplyTo: parsed.inReplyTo,
 			references: parsed.references.length ? parsed.references.join(" ") : null,
 			hasUnsubscribe: direction === "inbound" && (!!extractUnsubscribeUrlFromRaw(bytes.buffer) || !!extractUnsubscribeLinkFromBody(parsed.html, parsed.text)),
-			category: direction === "inbound" ? categoryFromLabels(remote.labels) : null,
+			category,
 			senderAddress: toSenderAddress(fromAddr),
 			deliveredTo: direction === "inbound" ? normalizeEmailAddress(target.accountEmail) || null : null,
 			projectId: project?.id ?? null,
@@ -166,7 +183,7 @@ export async function importConnectedMessage(
 				fromAddr,
 				contact,
 				subject: parsed.subject,
-				category: categoryFromLabels(remote.labels),
+				category,
 			}));
 		} catch (error) {
 			console.error(`Notification for connected message ${remote.id} failed`, error);

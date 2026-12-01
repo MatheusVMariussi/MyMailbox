@@ -274,6 +274,12 @@
         "CREATE UNIQUE INDEX `mailbox_appearance_user_mailbox_idx` ON `mailbox_appearance` (`user_id`,`mailbox_id`);",
         "CREATE INDEX `mailbox_appearance_mailbox_idx` ON `mailbox_appearance` (`mailbox_id`);"
       ]
+    },
+    {
+      "name": "0005_transactions_backfill.sql",
+      "statements": [
+        "UPDATE `mailbox_promotion_settings` SET `backfill_status` = CASE WHEN `mode` = 'off' THEN 'idle' ELSE 'pending' END, `backfill_cursor` = NULL, `backfill_scanned` = 0, `backfill_stalls` = 0, `backfill_error` = NULL;"
+      ]
     }
   ]
 }

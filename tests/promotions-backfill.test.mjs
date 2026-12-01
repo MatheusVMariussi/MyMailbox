@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -70,18 +70,19 @@ async function fixture(t, { mode = "show", status = "pending", updatedAt = sec()
 	database.db.prepare("INSERT INTO mailbox_promotion_settings (mailbox_id, mode, backfill_status, backfill_stalls, backfill_cursor, backfill_scanned, updated_at) VALUES ('a', ?, ?, ?, ?, ?, ?)").run(mode, status, stalls, cursor, scanned, updatedAt);
 	const objects = new Map();
 	const files = bucket(objects);
-	const insert = database.db.prepare("INSERT INTO messages (id, user_id, mailbox_id, direction, from_addr, to_addr, status, has_unsubscribe, category, raw_r2_key, created_at) VALUES (?, 'u', ?, ?, ?, 'o@one.test', 'received', ?, ?, ?, ?)");
+	const insert = database.db.prepare("INSERT INTO messages (id, user_id, mailbox_id, direction, from_addr, to_addr, subject, html_body, status, has_unsubscribe, category, raw_r2_key, created_at) VALUES (?, 'u', ?, ?, ?, 'o@one.test', ?, ?, 'received', ?, ?, ?, ?)");
 	let serial = 0;
 	/** Newest rows get the lowest serial, so ids sort by age: m000 is the newest. */
-	const add = (id, { raw = MARKETING, mailbox = "a", direction = "inbound", from = "Acme <news@acme.com>", unsub = 1, category = null, key = `raw/${id}`, age = 1 * DAY, at } = {}) => {
+	const add = (id, { raw = MARKETING, mailbox = "a", direction = "inbound", from = "Acme <news@acme.com>", subject = null, html = null, unsub = 1, category = null, key = `raw/${id}`, age = 1 * DAY, at } = {}) => {
 		if (raw !== null && key) objects.set(key, raw);
-		insert.run(id, mailbox, direction, from, unsub, category, key, at ?? sec() - age - serial++);
+		insert.run(id, mailbox, direction, from, subject, html, unsub, category, key, at ?? sec() - age - serial++);
 	};
 	const env = { DB: database, BUCKET: files };
 	const settings = () => database.db.prepare("SELECT * FROM mailbox_promotion_settings WHERE mailbox_id = 'a'").get();
 	const promoted = () => database.db.prepare("SELECT id FROM messages WHERE category = 'promotions' ORDER BY id").all().map((row) => row.id);
 	const addMany = (n, options = {}) => { for (let i = 0; i < n; i++) add(`m${String(i).padStart(3, "0")}`, options); };
-	return { database, env, files, objects, add, addMany, settings, promoted };
+	const categories = () => Object.fromEntries(database.db.prepare("SELECT id, category FROM messages ORDER BY id").all().map((row) => [row.id, row.category]));
+	return { database, env, files, objects, add, addMany, settings, promoted, categories };
 }
 const at = (offsetSeconds = 0) => new Date((sec() + offsetSeconds) * 1000);
 
@@ -146,6 +147,33 @@ test("rows that are not candidates are never read or written: primary, already f
 	assert.equal(settings().backfill_status, "done");
 });
 
+test("orders, payments and deliveries are filed under transactions from the stored subject and HTML, without reading the raw message", async (t) => {
+	const { env, add, files, categories } = await fixture(t);
+	add("shipped", { subject: "Seu pedido foi enviado", unsub: 0 });
+	add("markup", { subject: "Olá", html: '<script type="application/ld+json">{"@type":"Invoice"}</script>', unsub: 0, key: null, raw: null });
+	add("receipt", { subject: "Pagamento aprovado" });
+	add("offer", { subject: "50% OFF em pedidos acima de R$ 100" });
+	add("plain", { subject: "Reunião amanhã", unsub: 0 });
+	const result = await backfill.runPromotionsBackfill(env, at());
+	assert.deepEqual(categories(), { markup: "transactions", offer: "promotions", plain: null, receipt: "transactions", shipped: "transactions" });
+	assert.deepEqual(files.calls.map((call) => call.key), ["raw/offer"], "only a possible promotion needs its headers");
+	assert.equal(result.transactions, 3);
+	assert.equal(result.promoted, 1);
+});
+
+test("a sender override or a correspondent keeps a transaction in the inbox, and an override can file it", async (t) => {
+	const { database, env, add, categories } = await fixture(t);
+	database.db.exec(`
+		INSERT INTO mailbox_sender_preferences (id, mailbox_id, sender_address, category_override, updated_at) VALUES ('p1', 'a', 'shop@store.test', 'inbox', 1), ('p2', 'a', 'deals@store.test', 'promotions', 1);
+		INSERT INTO contacts (id, user_id, email, source, created_at) VALUES ('c1', 'u', 'friend@x.test', 'outbound', 1);
+	`);
+	add("kept", { from: "shop@store.test", subject: "Pedido #A1B2C3 confirmado", unsub: 0 });
+	add("friend", { from: "friend@x.test", subject: "Comprovante de transferência", unsub: 0 });
+	add("filed", { from: "deals@store.test", subject: "Pedido #A1B2C3 confirmado", unsub: 0 });
+	await backfill.runPromotionsBackfill(env, at());
+	assert.deepEqual(categories(), { filed: "promotions", friend: null, kept: null });
+});
+
 test("the daily cap: a run reads only what is left of 2,000 rows, then waits for the next UTC day", async (t) => {
 	const { database, env, addMany, files, settings, promoted } = await fixture(t);
 	addMany(60);
@@ -164,6 +192,17 @@ test("the daily cap: a run reads only what is left of 2,000 rows, then waits for
 	assert.equal((await backfill.runPromotionsBackfill(env, tomorrow)).scanned, 25);
 	assert.equal(settings().backfill_day, day + 1);
 	assert.equal(settings().backfill_day_rows, 25);
+});
+
+test("rows that need neither a write nor a raw read cost nothing against the daily cap", async (t) => {
+	const { env, add, addMany, settings, files } = await fixture(t);
+	addMany(20, { unsub: 0, subject: "Reunião" });
+	add("order", { unsub: 0, subject: "Seu pedido foi enviado" });
+	add("news", {});
+	const result = await backfill.runPromotionsBackfill(env, at());
+	assert.equal(result.scanned, 22);
+	assert.equal(files.calls.length, 1);
+	assert.equal(settings().backfill_day_rows, 2, "one write for the order, one raw read (and write) for the newsletter");
 });
 
 test("the daily cap is per installation: rows another mailbox backfilled today count against this one", async (t) => {
@@ -320,4 +359,20 @@ test("a message moved to Inbox while the run reads it is not overwritten", async
 	await backfill.runPromotionsBackfill(env, at());
 	assert.deepEqual(promoted(), ["m002"]);
 	assert.equal(database.db.prepare("SELECT category FROM messages WHERE id = 'm001'").get().category, "primary");
+});
+
+test("migration 0005 queues the backfill of every mailbox with the mode on again, and resets the others to idle", async (t) => {
+	const { database } = await fixture(t, { mode: "separate", status: "done", stalls: 2, cursor: '{"createdAt":1,"id":"x"}', scanned: 400 });
+	database.db.exec(`
+		INSERT INTO mailboxes (id, user_id, domain_id, local_part, created_at) VALUES ('c', 'u', 'd', 'c', 1);
+		INSERT INTO mailbox_promotion_settings (mailbox_id, mode, backfill_status, backfill_error, updated_at) VALUES ('b', 'off', 'done', NULL, 1), ('c', 'show', 'failed', 'boom', 1);
+	`);
+	const migration = readFileSync(join(root, "drizzle/migrations/0005_transactions_backfill.sql"), "utf8");
+	for (const statement of migration.split("--> statement-breakpoint").map((part) => part.trim()).filter(Boolean)) database.db.exec(statement);
+	const rows = database.db.prepare("SELECT mailbox_id, mode, backfill_status, backfill_cursor, backfill_scanned, backfill_stalls, backfill_error FROM mailbox_promotion_settings ORDER BY mailbox_id").all();
+	assert.deepEqual(rows.map((row) => ({ ...row })), [
+		{ mailbox_id: "a", mode: "separate", backfill_status: "pending", backfill_cursor: null, backfill_scanned: 0, backfill_stalls: 0, backfill_error: null },
+		{ mailbox_id: "b", mode: "off", backfill_status: "idle", backfill_cursor: null, backfill_scanned: 0, backfill_stalls: 0, backfill_error: null },
+		{ mailbox_id: "c", mode: "show", backfill_status: "pending", backfill_cursor: null, backfill_scanned: 0, backfill_stalls: 0, backfill_error: null },
+	]);
 });

@@ -66,7 +66,14 @@ export function localStateFromLabels(labelIds: readonly string[], direction: Mai
 	return { status, read: !has(REMOTE_LABEL.UNREAD), starred: has(REMOTE_LABEL.STARRED) };
 }
 
-export function categoryFromLabels(labelIds: readonly string[]): "promotions" | null {
+/**
+ * The category of an imported inbound message: the user's choice for the sender first, then an order, payment
+ * or delivery (`transactional`, our own detector), since Gmail files some receipts under Promotions and its
+ * Updates holds far more than transactions; otherwise Gmail's Promotions label.
+ */
+export function categoryOfConnectedMail(labelIds: readonly string[], transactional: boolean, override: "inbox" | "promotions" | "transactions" | null = null): "promotions" | "transactions" | null {
+	if (override) return override === "inbox" ? null : override;
+	if (transactional) return "transactions";
 	return labelIds.includes(REMOTE_LABEL.PROMOTIONS) ? "promotions" : null;
 }
 

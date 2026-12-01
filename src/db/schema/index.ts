@@ -434,8 +434,8 @@ export const messages = sqliteTable(
 		spamAnalysisError: text("spam_analysis_error"),
 		/** When the message last entered Trash or Spam; maintained by the `messages_trashed_at_*` triggers. */
 		trashedAt: timestamp("trashed_at"),
-		/** `promotions` from bulk-mail headers or a manual move. `primary` is an explicit "not promotions" marker (Move to Inbox) that the backfill must not reclassify. Null is a normal message or one not classified yet; every reader treats `primary` like null. */
-		category: text("category", { enum: ["promotions", "primary"] }),
+		/** `promotions` from bulk-mail headers or a manual move; `transactions` for orders, payments and deliveries (`detectTransactionalMail`). `primary` is an explicit "no category" marker (Move to Inbox) that the backfill must not reclassify. Null is a normal message or one not classified yet; every reader treats `primary` like null, and every predicate names the category it means. Plain text with no CHECK, so a new value needs no migration. */
+		category: text("category", { enum: ["promotions", "transactions", "primary"] }),
 		/** Lower-cased bare From address, grouped on by Subscriptions. Null when longer than 191 characters, never truncated. */
 		senderAddress: text("sender_address"),
 		/** Lower-cased bare envelope recipient the message was delivered to; set on inbound mail only. */

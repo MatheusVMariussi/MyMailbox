@@ -1,8 +1,9 @@
 /** One run reads at most this many messages: 25 every 5 minutes. */
 export const BACKFILL_BATCH = 25;
 /**
- * Rows the backfill may read in a day across the whole installation. A promoted row costs about 6 D1 row writes
- * (the row, its indexes, the change-log entry), so 2,000 rows is about 12,000 writes of D1 Free's 100,000 a day.
+ * Rows the backfill may read from R2 or write in a day across the whole installation; a row it only looks at in D1
+ * costs nothing. A filed row costs about 6 D1 row writes (the row, its indexes, the change-log entry), so 2,000 rows
+ * is about 12,000 writes of D1 Free's 100,000 a day.
  */
 export const BACKFILL_DAILY_CAP = 2000;
 /** The UTC day a timestamp falls on, as a whole number. */

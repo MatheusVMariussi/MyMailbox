@@ -52,6 +52,16 @@ test("decideCategory: overrides beat headers, correspondents beat marketing, lis
 	assert.equal(m.decideCategory({ verdict: none }), null);
 });
 
+test("decideCategory: transactions beat marketing headers but not the user's override or a correspondent", () => {
+	assert.equal(m.decideCategory({ verdict: marketing, transactional: true }), "transactions", "a store receipt often carries List-Unsubscribe");
+	assert.equal(m.decideCategory({ verdict: none, transactional: true }), "transactions");
+	assert.equal(m.decideCategory({ verdict: discussion, transactional: true }), "transactions");
+	assert.equal(m.decideCategory({ verdict: none, transactional: true, override: "inbox" }), null);
+	assert.equal(m.decideCategory({ verdict: none, transactional: true, override: "promotions" }), "promotions");
+	assert.equal(m.decideCategory({ verdict: marketing, override: "transactions" }), "transactions");
+	assert.equal(m.decideCategory({ verdict: none, transactional: true, correspondent: true }), null);
+});
+
 async function fixture(t) {
 	const database = new m.SqliteDatabase(":memory:");
 	t.after(() => database.db.close());
@@ -75,6 +85,14 @@ test("classifyInboundCategory files bulk mail from a stranger under promotions w
 	assert.deepEqual(await m.classifyInboundCategory(db, base), { category: "promotions", senderAddress: "news@acme.com" });
 	assert.deepEqual(await m.classifyInboundCategory(db, { ...base, headers: { subject: "hi" } }), { category: null, senderAddress: "news@acme.com" });
 	assert.deepEqual(await m.classifyInboundCategory(db, { ...base, headers: undefined }), { category: null, senderAddress: "news@acme.com" });
+});
+
+test("classifyInboundCategory files orders, payments and deliveries under transactions, from the subject or the markup", async (t) => {
+	const { db } = await fixture(t);
+	assert.equal((await m.classifyInboundCategory(db, { ...base, subject: "Seu pedido foi enviado" })).category, "transactions");
+	assert.equal((await m.classifyInboundCategory(db, { ...base, headers: {}, subject: "Olá", html: '<script type="application/ld+json">{"@type":"Order"}</script>' })).category, "transactions");
+	assert.equal((await m.classifyInboundCategory(db, { ...base, subject: "50% OFF em pedidos acima de R$ 100" })).category, "promotions");
+	assert.equal((await m.classifyInboundCategory(db, { ...base, headers: {}, subject: "Seu código de verificação" })).category, null);
 });
 
 test("a manual or outbound contact is never promotions", async (t) => {

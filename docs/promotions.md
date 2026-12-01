@@ -23,7 +23,7 @@ Each new message is classified once when it arrives, from its headers: `List-Uns
 - **Move to Promotions / Move to Inbox** on a message sets that message. A toast then offers **Always for <sender>**. Moving to Inbox is remembered, so the background sorting never moves that message back.
 - A sender choice re-files that sender's received, unfiled mail from the **last 90 days, at most 500 messages per request**. The result says how many moved and how many were left unchanged (older than 90 days, or beyond the 500 limit). Choosing again continues.
 - Search: `category:promotions`, `category:primary`.
-- Webhooks: `message.inbound` gains a `category` field (`"promotions"` or `null`).
+- Webhooks: `message.inbound` gains a `category` field (`"promotions"`, `"transactions"` for orders, payments and deliveries, or `null`).
 - JMAP: promotions carry the read-only keyword `$promotion`, which can be filtered with `hasKeyword` and `notKeyword`, in mailboxes where Promotions is on; with it off, JMAP is exactly as it was. The JMAP Inbox always contains promotions, whatever the mode.
 
 ## Subscriptions

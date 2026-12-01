@@ -183,6 +183,8 @@ export async function processInboundMessage(
 		mailboxId: decision.mailbox.mailboxId,
 		from: fromAddr,
 		headers: payload.headers ?? readHeaderMap(buffer),
+		subject: parsed.subject,
+		html: parsed.html,
 		contactSource: contact?.source,
 	});
 	let threadId: string;

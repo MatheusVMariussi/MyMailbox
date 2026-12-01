@@ -2,31 +2,40 @@ import { and, eq } from "drizzle-orm";
 import type { getDb } from "@/db";
 import { mailboxSenderPreferences } from "@/db/schema";
 import { detectBulkMail, type MailHeaders } from "@/lib/email/bulk-mail";
-import { decideCategory, toSenderAddress } from "@/lib/promotions/classify-utils";
+import { detectTransactionalMail } from "@/lib/email/transactional-mail";
+import { decideCategory, toSenderAddress, type CategoryOverride, type MessageCategory } from "@/lib/promotions/classify-utils";
 
 type Db = ReturnType<typeof getDb>;
 
+/** The user's "always Inbox" / "always <category>" choice for one sender of one mailbox, or null. Throws on a database error. */
+export async function findSenderOverride(db: Db, mailboxId: string, senderAddress: string): Promise<CategoryOverride | null> {
+	const [row] = await db.select({ override: mailboxSenderPreferences.categoryOverride }).from(mailboxSenderPreferences).where(and(
+		eq(mailboxSenderPreferences.mailboxId, mailboxId),
+		eq(mailboxSenderPreferences.senderAddress, senderAddress),
+	)).limit(1);
+	return row?.override ?? null;
+}
+
 /**
- * Decides the category of one inbound message and the sender key to store with it. Runs in
- * every promotions mode, so the view is ready the moment a mailbox turns it on. Classification
- * must never block delivery: a failed override lookup leaves the mail in Inbox.
+ * Decides the category of one inbound message (promotions from its headers, transactions from its subject
+ * and markup) and the sender key to store with it. Runs in every promotions mode, so the views are ready the
+ * moment a mailbox turns them on. Classification must never block delivery: a failed override lookup leaves
+ * the mail in Inbox.
  */
 export async function classifyInboundCategory(db: Db, input: {
 	mailboxId: string;
 	from: string;
 	headers: MailHeaders | undefined;
+	subject?: string | null;
+	html?: string | null;
 	/** `contacts.source` of the sender, when known. */
 	contactSource?: string | null;
-}): Promise<{ category: "promotions" | null; senderAddress: string | null }> {
+}): Promise<{ category: MessageCategory | null; senderAddress: string | null }> {
 	const senderAddress = toSenderAddress(input.from);
-	let override: "inbox" | "promotions" | null = null;
+	let override: CategoryOverride | null = null;
 	if (senderAddress) {
 		try {
-			const [row] = await db.select({ override: mailboxSenderPreferences.categoryOverride }).from(mailboxSenderPreferences).where(and(
-				eq(mailboxSenderPreferences.mailboxId, input.mailboxId),
-				eq(mailboxSenderPreferences.senderAddress, senderAddress),
-			)).limit(1);
-			override = row?.override ?? null;
+			override = await findSenderOverride(db, input.mailboxId, senderAddress);
 		} catch (error) {
 			// The override may say "always Inbox", so leave the mail in Inbox.
 			console.error(`Sender override lookup failed for mailbox ${input.mailboxId}`, error);
@@ -35,6 +44,7 @@ export async function classifyInboundCategory(db: Db, input: {
 	}
 	const category = decideCategory({
 		verdict: detectBulkMail(input.headers),
+		transactional: !!detectTransactionalMail({ subject: input.subject, html: input.html }),
 		override,
 		correspondent: input.contactSource === "manual" || input.contactSource === "outbound",
 	});

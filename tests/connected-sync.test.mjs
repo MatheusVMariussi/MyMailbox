@@ -190,17 +190,22 @@ test("the first import mirrors every message but drafts, spam and trash, with it
 	ctx.gmail.add("archived-starred", ["STARRED", "Label_1"], "Kept");
 	ctx.gmail.add("sent", ["SENT"], "Reply");
 	ctx.gmail.add("promo", ["INBOX", "CATEGORY_PROMOTIONS"], "Sale");
+	ctx.gmail.add("order", ["INBOX", "CATEGORY_PROMOTIONS"], "Seu pedido foi enviado");
+	ctx.gmail.add("code", ["INBOX", "CATEGORY_UPDATES"], "Seu código de verificação");
 	ctx.gmail.add("draft", ["DRAFT"], "Draft");
 	ctx.gmail.add("spam", ["SPAM"], "Spam");
 	await ctx.syncUntilSettled();
 
-	assert.deepEqual({ ...ctx.account(), writeback_cursor: undefined }, { status: "active", history_id: "106", import_total: 4, import_done: 4, writeback_cursor: undefined });
+	assert.deepEqual({ ...ctx.account(), writeback_cursor: undefined }, { status: "active", history_id: "108", import_total: 6, import_done: 6, writeback_cursor: undefined });
 	const inbox = ctx.local("inbox-unread");
 	assert.deepEqual([inbox.status, inbox.read, inbox.starred, inbox.direction, inbox.subject], ["received", 0, 0, "inbound", "Hello"]);
 	assert.equal(inbox.created_at, 1795800000, "the date is Gmail's, not the import's");
 	assert.deepEqual([ctx.local("archived-starred").status, ctx.local("archived-starred").starred], ["archived", 1]);
 	assert.deepEqual([ctx.local("sent").status, ctx.local("sent").direction], ["sent", "outbound"]);
-	assert.equal(ctx.sqlite.prepare("SELECT category FROM messages WHERE id = ?").get(ctx.local("promo").id).category, "promotions");
+	const categoryOf = (id) => ctx.sqlite.prepare("SELECT category FROM messages WHERE id = ?").get(ctx.local(id).id).category;
+	assert.equal(categoryOf("promo"), "promotions");
+	assert.equal(categoryOf("order"), "transactions", "an order beats Gmail's Promotions label");
+	assert.equal(categoryOf("code"), null, "Gmail's Updates alone is not a transaction");
 	assert.equal(ctx.local("draft"), undefined);
 	assert.equal(ctx.local("spam"), undefined);
 	const work = ctx.sqlite.prepare("SELECT l.name FROM message_labels ml JOIN labels l ON l.id = ml.label_id WHERE ml.message_id = ?").all(ctx.local("archived-starred").id);
@@ -213,6 +218,21 @@ test("the first import mirrors every message but drafts, spam and trash, with it
 	assert.equal(ctx.gmail.calls.length, 0);
 });
 
+
+test("a sender override from the user decides the category of imported mail before Gmail's label and the transaction check", async (t) => {
+	const ctx = await setup(t);
+	ctx.sqlite.prepare("INSERT INTO mailbox_sender_preferences (id, mailbox_id, sender_address, category_override, updated_at) VALUES ('p1', ?, 'sender@example.net', 'inbox', 1)").run(ctx.connection.mailboxId);
+	ctx.gmail.add("promo", ["INBOX", "CATEGORY_PROMOTIONS"], "Sale");
+	ctx.gmail.add("order", ["INBOX"], "Seu pedido foi enviado");
+	await ctx.syncUntilSettled();
+	const categoryOf = (id) => ctx.sqlite.prepare("SELECT category FROM messages WHERE id = ?").get(ctx.local(id).id).category;
+	assert.equal(categoryOf("promo"), null);
+	assert.equal(categoryOf("order"), null);
+	ctx.sqlite.prepare("UPDATE mailbox_sender_preferences SET category_override = 'promotions'").run();
+	ctx.gmail.add("later", ["INBOX"], "Seu pedido foi entregue", "1795800001000");
+	await ctx.syncUntilSettled();
+	assert.equal(categoryOf("later"), "promotions");
+});
 test("changes made in Gmail reach the local copies", async (t) => {
 	const ctx = await setup(t);
 	ctx.gmail.add("a", ["INBOX", "UNREAD"]);
