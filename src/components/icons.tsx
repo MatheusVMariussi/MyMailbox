@@ -39,6 +39,7 @@ import {
 	DatabaseIcon as HugeDatabaseIcon,
 	Delete02Icon as HugeDelete02Icon,
 	DownloadIcon as HugeDownloadIcon,
+	Pdf02Icon as HugePdf02Icon,
 	ExternalLinkIcon as HugeExternalLinkIcon,
 	EyeIcon as HugeEyeIcon,
 	EyeOffIcon as HugeEyeOffIcon,
@@ -206,6 +207,7 @@ export const CornerDownLeft = createIcon(HugeCornerDownLeftIcon, "CornerDownLeft
 export const Database = createIcon(HugeDatabaseIcon, "Database");
 export const DatabaseBackup = createIcon(HugeDatabaseBackupIcon, "DatabaseBackup");
 export const Download = createIcon(HugeDownloadIcon, "Download");
+export const FilePdf = createIcon(HugePdf02Icon, "FilePdf");
 export const ExternalLink = createIcon(HugeExternalLinkIcon, "ExternalLink");
 export const Eye = createIcon(HugeEyeIcon, "Eye");
 export const EyeOff = createIcon(HugeEyeOffIcon, "EyeOff");

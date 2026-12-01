@@ -56,6 +56,7 @@ import {
 } from "./utils";
 import { extractCloudAttachments } from "./cloud-attachment-utils";
 import { EmailHtmlRenderer } from "@/components/messages/email-html-renderer";
+import { printMessage } from "@/lib/messages/print-message";
 import { getEmailAddress } from "@/lib/email/address";
 import { useRemoteContent } from "@/components/messages/use-remote-content";
 import clsx from "clsx";
@@ -320,6 +321,24 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
     : formatUserDate(message.createdAt, withTime
       ? { month: "short", day: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }
       : { month: "short", day: "2-digit", year: "numeric" });
+  // The body as the reader shows it (remote images as allowed, quotes folded), under a plain header.
+  const saveAsPdf = () => {
+    const host = document.querySelector<HTMLElement>(`article[data-message-id="${CSS.escape(message.id)}"] [data-email-body]`);
+    const plainText = cloudAttachmentResult.content;
+    void printMessage({
+      title: message.subject ?? t("list.noSubject"),
+      rows: [
+        [t("source.from"), fromName && fromName !== fromAddress ? `${fromName} <${fromAddress}>` : fromAddress],
+        [t("source.to"), message.toAddr],
+        [t("message.print.cc"), message.ccAddr],
+        [t("message.print.bcc"), message.bccAddr],
+        [t("message.print.date"), messageDate(true)],
+      ],
+      attachmentsLabel: t("message.print.attachments"),
+      attachments: attachments.map((attachment) => attachment.filename),
+      body: host ? { host } : plainText ? { text: plainText } : null,
+    });
+  };
   return (<ConversationNotesProvider key={message.threadId ?? message.id} messageId={message.id} emails={noteEmails}>
 
     <div className={clsx("sticky top-0 z-40 flex h-12 items-center gap-3 border-b bg-white px-2 py-2 transition-colors duration-150", scrolled ? "border-line" : "border-transparent")}>
@@ -352,6 +371,7 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
         senderKey={message.senderAddress}
         labelIds={message.labelIds}
         starred={message.starred}
+        onSaveAsPdf={saveAsPdf}
       />
       <MessageDetailNavigation messageId={message.id} unread={message.direction === "inbound" && !message.read} />
     </div>

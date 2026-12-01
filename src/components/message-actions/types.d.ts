@@ -29,6 +29,8 @@ export type MessageActionsProps = {
 	labelIds?: string[];
 	/** Whether the message is starred, for the `s` shortcut. */
 	starred?: boolean;
+	/** Opens the print dialog with the message laid out as a sheet ("Save as PDF"); no button without it. */
+	onSaveAsPdf?: () => void;
 };
 
 export type MessageSnoozeDialogProps = {

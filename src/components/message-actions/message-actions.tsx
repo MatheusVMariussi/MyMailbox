@@ -4,7 +4,7 @@ import { createElement, Fragment, useCallback, useLayoutEffect, useMemo, useRef,
 import { confirmDestructive } from "@/components/ui/confirm-dialog";
 import type { ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Archive, ArchiveRestore, Ban, BellOff, Clock, FileCode2, Forward, Inbox, Mail, MailOpen, MoreVertical, Note, Reply, ReplyAll, ShieldAlert, ShieldCheck, Tag, Trash2 } from "@/components/icons";
+import { Archive, ArchiveRestore, Ban, BellOff, Clock, FileCode2, FilePdf, Forward, Inbox, Mail, MailOpen, MoreVertical, Note, Reply, ReplyAll, ShieldAlert, ShieldCheck, Tag, Trash2 } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { useSelectedMailbox } from "@/components/mailbox-provider";
 import { useListScope } from "@/components/list-scope-provider";
@@ -67,6 +67,7 @@ export function MessageActions({
 	senderKey,
 	labelIds,
 	starred,
+	onSaveAsPdf,
 }: MessageActionsProps) {
 	const { t } = useLanguage();
 	const router = useRouter();
@@ -641,6 +642,20 @@ export function MessageActions({
 					))}
 				</MessageActionMenu>
 			</div>
+			{onSaveAsPdf && (
+				<Tooltip label={t("message.saveAsPdf")}>
+					<Button
+						type="button"
+						variant="ghost"
+						size="roundedSM"
+						className="h-8 w-8 shrink-0 p-0"
+						aria-label={t("message.saveAsPdf")}
+						onClick={onSaveAsPdf}
+					>
+						<FilePdf size={iconSize} />
+					</Button>
+				</Tooltip>
+			)}
 			{status !== "draft" && (
 				<ReaderLabelMenus
 					mailboxId={mailboxId}
