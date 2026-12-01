@@ -82,7 +82,7 @@ function ComposeNoticeToast({ notice }: { notice: ComposeNotice }) {
 			aria-atomic="false"
 			className={cn(
 				"fixed z-[60] flex max-w-[calc(100vw-3rem)] items-center gap-4 rounded-lg px-4 py-3 text-sm font-medium text-white shadow-lg",
-				"inset-x-6 bottom-[max(5rem,calc(env(safe-area-inset-bottom,0px)+4.5rem))] md:bottom-6 md:[inset-inline-end:auto] md:[inset-inline-start:calc(var(--sidebar-width,260px)+1.5rem)]",
+				"inset-x-6 bottom-[max(5rem,calc(var(--safe-area-bottom)+4.5rem))] md:bottom-6 md:[inset-inline-end:auto] md:[inset-inline-start:calc(var(--sidebar-width,260px)+1.5rem)]",
 				notice.tone === "error" ? "bg-red-600" : notice.tone === "loading" ? "bg-neutral-800" : "bg-green-600",
 			)}
 		>
@@ -133,7 +133,7 @@ export function FloatingComposer({ showButton = false }: { showButton?: boolean 
 					type="button"
 					onClick={() => openComposer()}
 					aria-label={t("navigation.compose")}
-					className="fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 flex h-12 items-center gap-2.5 rounded-full bg-blue-600 px-5 text-base font-semibold text-white shadow-[0_10px_28px_-10px_rgb(0_0_0/0.55)] transition-[background-color,box-shadow,scale] duration-150 ease-out-soft hover:bg-blue-700 active:scale-[0.97] active:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ground focus-visible:shadow-[0_0_24px_-4px_rgba(79,140,255,0.6)] motion-reduce:transition-none md:hidden"
+					className="fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[max(1rem,var(--safe-area-bottom))] z-30 flex h-12 items-center gap-2.5 rounded-full bg-blue-600 px-5 text-base font-semibold text-white shadow-[0_10px_28px_-10px_rgb(0_0_0/0.55)] transition-[background-color,box-shadow,scale] duration-150 ease-out-soft hover:bg-blue-700 active:scale-[0.97] active:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ground focus-visible:shadow-[0_0_24px_-4px_rgba(79,140,255,0.6)] motion-reduce:transition-none md:hidden"
 				>
 					<MailPlus size={19} />
 					{t("navigation.compose")}

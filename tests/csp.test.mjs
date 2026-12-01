@@ -21,6 +21,7 @@ async function load(mode) {
 				export { APP_INLINE_SCRIPTS } from "./src/lib/security/inline-scripts.ts";
 				export { sidebarBootstrapScript } from "./src/components/sidebar-state-utils.ts";
 				export { themeBootstrapScript } from "./src/components/theme-utils.ts";
+				export { viewportBootstrapScript } from "./src/components/viewport-inset-utils.ts";
 				export { SPLASH_GUARD_SCRIPT } from "./src/components/loading-transition-utils.ts";
 				export { ATTACHMENT_RESPONSE_HEADERS } from "./src/app/api/messages/[messageId]/attachments/[attachmentId]/utils.ts";
 			`,
@@ -56,10 +57,10 @@ test("production pages allow no inline script except by nonce or hash", () => {
 	assert.ok(!scripts.includes("'unsafe-eval'"));
 	assert.ok(scripts.includes("'nonce-abc123'"));
 	assert.ok(scripts.includes("'self'"));
-	for (const script of [production.sidebarBootstrapScript, production.themeBootstrapScript, production.SPLASH_GUARD_SCRIPT]) {
+	for (const script of [production.sidebarBootstrapScript, production.themeBootstrapScript, production.viewportBootstrapScript, production.SPLASH_GUARD_SCRIPT]) {
 		assert.ok(scripts.includes(sha256(script)), "every constant inline script the app renders has its hash");
 	}
-	assert.equal(production.APP_INLINE_SCRIPTS.length, 3);
+	assert.equal(production.APP_INLINE_SCRIPTS.length, 4);
 	// Without a nonce (JSON and other non-document responses) nothing inline runs but the hashed scripts.
 	const staticScripts = directives(production.buildContentSecurityPolicy()).get("script-src");
 	assert.ok(!staticScripts.some((source) => source.startsWith("'nonce-") || source === "'unsafe-inline'"));

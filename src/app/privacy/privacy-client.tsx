@@ -104,7 +104,7 @@ export function PrivacyClient() {
 					</Section>
 				</div>
 
-				<footer className="flex flex-wrap items-center justify-between gap-4 border-t border-line px-4 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-10">
+				<footer className="flex flex-wrap items-center justify-between gap-4 border-t border-line px-4 pt-5 pb-[max(1.25rem,var(--safe-area-bottom))] sm:px-10">
 					<Link href="/login" className="text-sm font-medium text-blue-700 hover:text-blue-800">
 						{t("auth.backToSignIn")}
 					</Link>

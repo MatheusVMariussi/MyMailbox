@@ -107,7 +107,7 @@ export function MessageRowActionSheet({ open, onOpenChange, message, party, onAc
 		<DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
 			<DialogPrimitive.Portal>
 				<DialogPrimitive.Overlay className="slide-sheet-overlay fixed inset-0 z-[70] bg-black/40" />
-				<DialogPrimitive.Content className="slide-sheet fixed inset-x-0 bottom-0 z-[70] max-h-[85dvh] overflow-hidden rounded-t-3xl bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl outline-none">
+				<DialogPrimitive.Content className="slide-sheet fixed inset-x-0 bottom-0 z-[70] max-h-[85dvh] overflow-hidden rounded-t-3xl bg-white pb-[var(--safe-area-bottom)] shadow-2xl outline-none">
 					<span aria-hidden="true" className="mx-auto mt-2 block h-1 w-9 rounded-full bg-neutral-200" />
 					<div className="flex h-14 items-center gap-1 px-2">
 						{page === "root" ? (

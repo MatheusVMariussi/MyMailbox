@@ -6,7 +6,7 @@ test("sheet fills the visual viewport when no keyboard is open", () => {
 	const style = getSheetViewportStyle(800, 780, 0);
 	assert.equal(style.height, "780px");
 	assert.equal(style.bottom, "20px");
-	assert.equal(style.padding, "max(env(safe-area-inset-bottom), 1rem)");
+	assert.equal(style.padding, "max(var(--safe-area-bottom), 1rem)");
 });
 
 test("sheet shrinks above the keyboard and drops safe-area padding", () => {

@@ -34,7 +34,7 @@ export function AuthShell({
           </div>
         </section>
 
-        <section className="flex min-w-0 flex-col justify-start border-line px-7 lg:border-l pb-[max(1.75rem,env(safe-area-inset-bottom))] pt-0 sm:justify-center sm:p-10 lg:p-14">
+        <section className="flex min-w-0 flex-col justify-start border-line px-7 lg:border-l pb-[max(1.75rem,var(--safe-area-bottom))] pt-0 sm:justify-center sm:p-10 lg:p-14">
           {steps && (
             <div className="mb-7 flex flex-wrap gap-2 font-mono text-xs font-medium">
               {steps.map((step, index) => (

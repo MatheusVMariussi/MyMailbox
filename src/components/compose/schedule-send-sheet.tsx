@@ -73,7 +73,7 @@ export function ScheduleSendSheet({ open, onOpenChange, value, onChange, allowCl
 				<DialogPrimitive.Content
 					aria-label={t("schedule.optionsLabel")}
 					aria-describedby={undefined}
-					className="slide-sheet fixed inset-x-0 bottom-0 z-[70] max-h-[85dvh] overflow-hidden rounded-t-3xl bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl outline-none"
+					className="slide-sheet fixed inset-x-0 bottom-0 z-[70] max-h-[85dvh] overflow-hidden rounded-t-3xl bg-white pb-[var(--safe-area-bottom)] shadow-2xl outline-none"
 				>
 					<div className="flex h-14 items-center gap-1 px-2">
 						{page === "root" ? <span className="w-10" /> : (

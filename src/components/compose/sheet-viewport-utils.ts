@@ -6,6 +6,6 @@ export function getSheetViewportStyle(layoutHeight: number, visualHeight: number
 	return {
 		height: `${Math.round(visualHeight)}px`,
 		bottom: `${Math.round(bottom)}px`,
-		padding: keyboardOpen ? "0.5rem" : "max(env(safe-area-inset-bottom), 1rem)",
+		padding: keyboardOpen ? "0.5rem" : "max(var(--safe-area-bottom), 1rem)",
 	};
 }
