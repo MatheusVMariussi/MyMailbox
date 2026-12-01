@@ -8,7 +8,7 @@ import { loadApp } from "./helpers/real-db.mjs";
 const { app, newDatabase } = await loadApp("connected-sync", `
 	export { openFileBucket } from "./tests/helpers/file-bucket.ts";
 	export { connectGmailAccount, listConnectedAccounts } from "./src/lib/connections/accounts.ts";
-	export { runConnectedSync } from "./src/lib/connections/sync.ts";
+	export { handleConnectedSyncMessage, runConnectedSync } from "./src/lib/connections/sync.ts";
 	export { GmailApiError, GmailHistoryExpiredError } from "./src/lib/connections/gmail-api.ts";
 `);
 
@@ -466,4 +466,45 @@ test("a change made here and one made in Gmail at the same time both survive", a
 	await ctx.syncUntilSettled();
 	assert.deepEqual([ctx.local("a").starred, ctx.local("a").read], [1, 1]);
 	assert.deepEqual(ctx.gmail.messages.get("a").labelIds.sort(), ["INBOX", "STARRED"]);
+});
+
+test("a push that meets a running sync comes back after it, a few times at most", async (t) => {
+	const ctx = await setup(t);
+	ctx.gmail.add("one", ["INBOX"], "One");
+	await ctx.syncUntilSettled();
+	const busyUntil = Math.floor(Date.now() / 1000) + 120;
+	ctx.sqlite.prepare("UPDATE connected_accounts SET sync_lease_until = ? WHERE id = ?").run(busyUntil, ctx.connection.accountId);
+	ctx.queued.length = 0;
+
+	const push = { kind: "connected.sync", accountId: ctx.connection.accountId, requestedAt: Date.now() + 5_000 };
+	assert.equal(await app.handleConnectedSyncMessage(ctx.env, push, { client: ctx.gmail.client }), "skipped");
+	assert.deepEqual(ctx.queued.map(({ body, options }) => [body.deferrals, options?.delaySeconds]), [[1, 10]]);
+
+	ctx.queued.length = 0;
+	await app.handleConnectedSyncMessage(ctx.env, { ...push, deferrals: 6 }, { client: ctx.gmail.client });
+	assert.equal(ctx.queued.length, 0, "after about a minute the five-minute cron takes over");
+
+	// The cron's own runs are not requests anyone waits on.
+	await app.handleConnectedSyncMessage(ctx.env, { kind: "connected.sync", accountId: ctx.connection.accountId }, { client: ctx.gmail.client });
+	assert.equal(ctx.queued.length, 0);
+});
+
+test("a request that a later successful run already covered is dropped without running", async (t) => {
+	const ctx = await setup(t);
+	ctx.gmail.add("one", ["INBOX"], "One");
+	const requestedAt = Date.now() - 10_000;
+	await ctx.syncUntilSettled();
+	ctx.queued.length = 0;
+	const calls = ctx.gmail.client.listHistory;
+	let historyReads = 0;
+	ctx.gmail.client.listHistory = async (...args) => { historyReads += 1; return calls(...args); };
+
+	const outcome = await app.handleConnectedSyncMessage(ctx.env, { kind: "connected.sync", accountId: ctx.connection.accountId, requestedAt }, { client: ctx.gmail.client });
+	assert.equal(outcome, "skipped");
+	assert.equal(historyReads, 0);
+	assert.equal(ctx.queued.length, 0);
+
+	const fresh = await app.handleConnectedSyncMessage(ctx.env, { kind: "connected.sync", accountId: ctx.connection.accountId, requestedAt: Date.now() + 5_000 }, { client: ctx.gmail.client });
+	assert.equal(fresh, "synced", "a request newer than the last run still runs");
+	assert.equal(historyReads, 1);
 });

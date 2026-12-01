@@ -12,7 +12,7 @@ import { isImportable, labelSnapshot, localLabelColor, localStateFromLabels, par
 import { ConnectionsNotConfiguredError, ReauthRequiredError } from "./gmail-oauth";
 import { importConnectedMessage } from "./import";
 import { LARGE_RETRY_BYTES, MAX_IMPORT_ATTEMPTS } from "./import-policy";
-import { enqueueConnectedSync } from "./sync-queue";
+import { enqueueConnectedSync, sendConnectedSync, type ConnectedSyncMessage } from "./sync-queue";
 import { currentChangeSeq, pushMessageState, runConnectedWriteback } from "./writeback";
 
 /** A run holds the account this long; a crashed run's lease simply runs out. */
@@ -93,6 +93,47 @@ export async function runConnectedSync(
 	}
 	if (requeue) await enqueueConnectedSync(env, account.id);
 	return requeue ? "requeued" : "synced";
+}
+
+/** A request that meets a run in progress comes back this often, at most this many times (about a minute). */
+const BUSY_RETRY_SECONDS = 10;
+const MAX_BUSY_RETRIES = 6;
+
+async function readSyncState(db: AppDatabase, accountId: string) {
+	const [state] = await db
+		.select({ status: connectedAccounts.status, syncLeaseUntil: connectedAccounts.syncLeaseUntil, lastSyncedAt: connectedAccounts.lastSyncedAt })
+		.from(connectedAccounts)
+		.where(eq(connectedAccounts.id, accountId))
+		.limit(1);
+	return state ?? null;
+}
+
+/**
+ * The queue's entry point. A plain message (cron, a run continuing its own work) is one run. A request
+ * something waits on (`requestedAt`: a Gmail push, a change made here) is dropped when a run that started
+ * after it already succeeded, since that run read Gmail and the local changes after the request; and when
+ * it finds a run in progress, which may have read them before, it comes back after BUSY_RETRY_SECONDS
+ * instead of waiting for the five-minute cron.
+ */
+export async function handleConnectedSyncMessage(
+	env: CloudflareEnv,
+	message: ConnectedSyncMessage,
+	options: { client?: GmailClient; now?: Date } = {},
+): Promise<SyncOutcome> {
+	if (message.requestedAt === undefined) return runConnectedSync(env, message.accountId, options);
+	const db = getDb(env);
+	const before = await readSyncState(db, message.accountId);
+	if (before?.lastSyncedAt && before.lastSyncedAt.getTime() > message.requestedAt) return "skipped";
+	const outcome = await runConnectedSync(env, message.accountId, options);
+	if (outcome !== "skipped") return outcome;
+	const now = options.now ?? new Date();
+	const deferrals = message.deferrals ?? 0;
+	const state = await readSyncState(db, message.accountId);
+	const busy = state?.status === "active" && !!state.syncLeaseUntil && state.syncLeaseUntil.getTime() > now.getTime();
+	if (busy && deferrals < MAX_BUSY_RETRIES) {
+		await sendConnectedSync(env, { ...message, deferrals: deferrals + 1 }, BUSY_RETRY_SECONDS);
+	}
+	return outcome;
 }
 
 /** Every five minutes: one run per account that syncs. Before migration 0003 there is nothing to do. */

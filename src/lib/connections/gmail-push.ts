@@ -65,7 +65,7 @@ export async function handleGmailPush(env: CloudflareEnv, request: Request, opti
 			.select({ id: connectedAccounts.id, historyId: connectedAccounts.historyId })
 			.from(connectedAccounts)
 			.where(and(eq(connectedAccounts.provider, "gmail"), eq(connectedAccounts.email, notification.emailAddress), inArray(connectedAccounts.status, [...SYNCING])));
-		await Promise.all(accounts.filter((account) => isNewerHistory(notification.historyId, account.historyId)).map((account) => enqueueConnectedSync(env, account.id)));
+		await Promise.all(accounts.filter((account) => isNewerHistory(notification.historyId, account.historyId)).map((account) => enqueueConnectedSync(env, account.id, { waitForRunningSync: true })));
 	} catch (error) {
 		// Before migration 0003 nothing is connected; anything else (the queue) is worth a redelivery.
 		if (!isMissingTableError(error)) throw error;

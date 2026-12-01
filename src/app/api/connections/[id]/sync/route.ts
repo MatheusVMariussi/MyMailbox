@@ -22,6 +22,6 @@ export async function POST(request: Request, { params }: RouteParams) {
 		.where(and(eq(connectedAccounts.id, id), eq(connectedAccounts.userId, auth.user.id)))
 		.limit(1);
 	if (!account) return NextResponse.json({ error: "Connection not found" }, { status: 404 });
-	await enqueueConnectedSync(env, account.id);
+	await enqueueConnectedSync(env, account.id, { waitForRunningSync: true });
 	return NextResponse.json({ ok: true });
 }

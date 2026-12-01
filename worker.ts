@@ -39,7 +39,7 @@ import { runPromotionsBackfill } from "@/lib/promotions/backfill";
 import { runCalendarReminders } from "./src/lib/calendar/reminders";
 import { runDeliverabilityDaily } from "./src/lib/deliverability/daily";
 import { isConnectedSyncMessage } from "./src/lib/connections/sync-queue";
-import { enqueueDueConnectedSyncs, runConnectedSync } from "./src/lib/connections/sync";
+import { enqueueDueConnectedSyncs, handleConnectedSyncMessage } from "./src/lib/connections/sync";
 import { renewGmailWatches } from "./src/lib/connections/gmail-push";
 import { isWatchRenewalTick } from "./src/lib/connections/gmail-push-utils";
 import { isMissingTableError } from "./src/lib/database-errors";
@@ -155,7 +155,7 @@ export default {
 				} else if (isWebhookRetryMessage(msg.body)) {
 					await processWebhookRetry(env, msg.body as WebhookRetryMessage);
 				} else if (isConnectedSyncMessage(msg.body)) {
-					await runConnectedSync(env, msg.body.accountId);
+					await handleConnectedSyncMessage(env, msg.body);
 				} else if (typeof msg.body === "object" && msg.body !== null && (msg.body as { kind?: unknown }).kind === "email.scheduled") {
 					await processOutboundQueue(env, msg.body as OutboundQueueMessage);
 				} else {

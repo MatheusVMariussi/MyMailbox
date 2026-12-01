@@ -189,7 +189,10 @@ test("a push for a connected address past its synced position asks for one sync 
 	const ctx = await setup(t);
 	const response = await ctx.push({ historyId: "501" });
 	assert.equal(response.status, 204);
-	assert.deepEqual(ctx.queued, [{ kind: "connected.sync", accountId: ctx.connection.accountId }]);
+	assert.equal(ctx.queued.length, 1);
+	const [{ requestedAt, ...run }] = ctx.queued;
+	assert.deepEqual(run, { kind: "connected.sync", accountId: ctx.connection.accountId });
+	assert.ok(Math.abs(requestedAt - Date.now()) < 60_000, "stamped, so a run in progress does not swallow it");
 });
 
 test("a push the account already synced past, or for another address, is acknowledged and ignored", async (t) => {
