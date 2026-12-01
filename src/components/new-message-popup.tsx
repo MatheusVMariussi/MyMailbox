@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Mail, X } from "@/components/icons";
 import { getEmailDisplayName } from "@/lib/email/address";
 import { useLanguage } from "@/components/language-provider";
+import { inboxMessagePath } from "@/lib/promotions/route-utils";
 import type { NewMessagePopupProps } from "./new-message-popup-types";
 
 export function NewMessagePopup({
@@ -18,7 +19,7 @@ export function NewMessagePopup({
 					<Mail className="h-5 w-5" />
 				</div>
 				<Link
-					href={`/inbox/${notification.messageId}`}
+					href={inboxMessagePath(notification.messageId, notification.tab)}
 					onClick={onDismiss}
 					className="min-w-0 flex-1"
 				>
@@ -29,7 +30,7 @@ export function NewMessagePopup({
 						{notification.subject || t("list.noSubject")}
 					</p>
 					<p className="mt-1 truncate text-xs text-neutral-500">
-						{/* In-app popup keeps the short name; OS notifications add the real address. */}
+						{/* The short name, as in OS notifications. */}
 						{t("notification.from", { sender: notification.fromName ?? getEmailDisplayName(notification.from) })}
 					</p>
 				</Link>

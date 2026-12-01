@@ -305,8 +305,9 @@ export async function processInboundMessage(
 			decision.mailbox.mailboxId,
 			decision.mailbox.userId,
 		);
-		// Promotions a `separate` mailbox files away are not announced. Any lookup failure announces: delivery and notification never depend on this.
-		const mode = category === "promotions"
+		// Promotions a `separate` mailbox files away are not announced, and its transactions open in their tab. Any
+		// lookup failure announces under General: delivery and notification never depend on this.
+		const mode = category
 			? (await loadPromotionModes(db, [decision.mailbox.mailboxId]).catch(() => new Map<string, PromotionMode>())).get(decision.mailbox.mailboxId)
 			: undefined;
 		await notifyUsersOfNewMessage(env, notificationUserIds, buildNewMessageNotification({
@@ -316,6 +317,7 @@ export async function processInboundMessage(
 			contact,
 			subject: parsed.subject,
 			category,
+			mode,
 		}), { silent: isSilentPromotion(category, mode) });
 	}
 	// Spam and blocked mail carry an unauthenticated From; consumers acting on it would be fooled.

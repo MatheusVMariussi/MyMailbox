@@ -2,7 +2,9 @@ import { and, eq, gt, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
 import { pushSubscriptions, sessions } from "@/db/schema";
 import type { NewMessageNotification } from "@/lib/realtime/types";
-import { formatSenderLabel } from "@/lib/email/sender-label";
+import { buildNewMessagePushContent, type PushContent } from "@/lib/push/new-message-content-utils";
+
+export type { PushContent };
 
 type VapidConfig = {
 	publicKey: string;
@@ -241,22 +243,6 @@ async function sendSubscriptionPush(
 		},
 		body: toArrayBuffer(body),
 	});
-}
-
-export type PushContent = {
-	title: string;
-	body: string;
-	tag: string;
-	url: string;
-};
-
-export function buildNewMessagePushContent(payload: NewMessageNotification): PushContent {
-	return {
-		title: (payload.subject || "New email").slice(0, 180),
-		body: `From ${formatSenderLabel(payload.from, payload.fromName)}`,
-		tag: payload.messageId,
-		url: `/inbox/${payload.messageId}`,
-	};
 }
 
 export async function sendPushNotifications(

@@ -122,6 +122,13 @@ test("parseNewMessageEvent keeps the promotions category and drops unknown ones"
 	assert.equal(u.parseNewMessageEvent(JSON.stringify(base)).category, undefined);
 });
 
+test("parseNewMessageEvent keeps the tab that lists the message and drops unknown ones", () => {
+	const base = { type: "new_message", messageId: "m", mailboxId: "b", from: "a@b.c", category: "transactions" };
+	assert.equal(u.parseNewMessageEvent(JSON.stringify({ ...base, tab: "transactions" })).tab, "transactions");
+	assert.equal(u.parseNewMessageEvent(JSON.stringify({ ...base, tab: "../settings" })).tab, undefined);
+	assert.equal(u.parseNewMessageEvent(JSON.stringify(base)).tab, undefined);
+});
+
 test("unread flips move the counts of the folders the row is listed in", () => {
 	assert.deepEqual(u.unreadDeltas({ folder: "inbox", mode: undefined, category: null }, -1), { inboxUnreadDelta: -1 });
 	assert.deepEqual(u.unreadDeltas({ folder: "inbox", mode: "off", category: "promotions" }, -1), { inboxUnreadDelta: -1 });

@@ -161,13 +161,20 @@ test("a notification still prefers a manual contact name and falls back to the l
 	assert.equal(notifications.buildNewMessageNotification({ ...base, fromAddr: "no-reply@ashbyhq.com", contact: null }).fromName, null);
 });
 
-test("notification sender labels show one name and the bare address", () => {
-	assert.equal(senderLabel.formatSenderLabel('"Example" <alerts@example.test>', "Example"), "Example <alerts@example.test>");
-	assert.equal(senderLabel.formatSenderLabel('"Example" <alerts@example.test>', "Manual Name"), "Manual Name <alerts@example.test>");
-	assert.equal(senderLabel.formatSenderLabel('"Example" <alerts@example.test>', null), "alerts@example.test");
-	assert.equal(senderLabel.formatSenderLabel("alerts@example.test", "Example"), "Example <alerts@example.test>");
-	assert.equal(senderLabel.formatSenderLabel('"Evil\u202e" <alerts@example.test>', "Evil\u202e"), "Evil <alerts@example.test>");
-	assert.equal(senderLabel.formatSenderLabel(`${"a".repeat(300)}@example.test`, null).length, 240);
+test("a notification names the sender alone, or the bare address when it has no name", () => {
+	assert.equal(senderLabel.formatSenderName('"Example" <alerts@example.test>', "Example"), "Example");
+	assert.equal(senderLabel.formatSenderName('"Example" <alerts@example.test>', "Manual Name"), "Manual Name");
+	assert.equal(senderLabel.formatSenderName('"Example" <alerts@example.test>', null), "alerts@example.test");
+	assert.equal(senderLabel.formatSenderName('"Example" <alerts@example.test>', "  "), "alerts@example.test");
+	assert.equal(senderLabel.formatSenderName('"Evil\u202e" <alerts@example.test>', "Evil\u202e"), "Evil");
+});
+
+test("a notification names the Inbox tab that lists the message only when its mailbox separates categories", () => {
+	const base = { messageId: "msg_1", mailboxId: "mbx_1", fromAddr: "shop@example.test", contact: null, subject: "Pedido enviado" };
+	assert.equal(notifications.buildNewMessageNotification({ ...base, category: "transactions", mode: "separate" }).tab, "transactions");
+	assert.equal(notifications.buildNewMessageNotification({ ...base, category: "promotions", mode: "separate" }).tab, "promotions");
+	for (const mode of ["show", "off", undefined]) assert.equal("tab" in notifications.buildNewMessageNotification({ ...base, category: "transactions", mode }), false, String(mode));
+	assert.equal("tab" in notifications.buildNewMessageNotification({ ...base, category: null, mode: "separate" }), false);
 });
 
 test("the setting accepts only a boolean", () => {

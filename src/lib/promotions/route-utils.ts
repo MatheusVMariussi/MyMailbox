@@ -23,3 +23,13 @@ export function categoryOfPath(pathname: string): MoveTarget | null {
 export function movedCategoryPath(category: MessageCategory, rest: readonly string[] = []): string {
 	return [CATEGORY_HREFS[category], ...rest.map((segment) => encodeURIComponent(segment))].join("/");
 }
+
+/** The Inbox tab that lists a new message: its category's when its mailbox separates categories into tabs, General otherwise. */
+export function inboxTabOf(category: MessageCategory | null | undefined, mode: string | undefined): MessageCategory | undefined {
+	return category && mode === "separate" ? category : undefined;
+}
+
+/** A message's reader inside an Inbox tab (General when `tab` is omitted). */
+export function inboxMessagePath(messageId: string, tab?: MoveTarget): string {
+	return `${CATEGORY_HREFS[tab ?? "inbox"]}/${encodeURIComponent(messageId)}`;
+}

@@ -8,6 +8,8 @@ export interface NewMessageNotification {
 	subject: string | null;
 	/** Set for bulk mail; omitted otherwise. */
 	category?: "promotions" | "transactions";
+	/** The Inbox tab that lists the message, when its mailbox separates categories into tabs; omitted for General. */
+	tab?: "promotions" | "transactions";
 	type: "new_message";
 }
 

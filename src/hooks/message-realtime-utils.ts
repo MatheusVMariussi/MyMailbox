@@ -1,7 +1,7 @@
 import type { NewMessageEvent } from "./message-realtime-types";
 import type { MessageCountsDelta } from "./types";
 import { hasActivePushSubscription } from "@/lib/push/client";
-import { formatSenderLabel } from "@/lib/email/sender-label";
+import { buildNewMessagePushContent } from "@/lib/push/new-message-content-utils";
 
 export const REALTIME_FALLBACK_INTERVAL_MS = 60_000;
 export const REALTIME_HEARTBEAT_INTERVAL_MS = 25_000;
@@ -49,6 +49,7 @@ export function parseNewMessageEvent(value: string): NewMessageEvent | null {
 			fromName: typeof payload.fromName === "string" ? payload.fromName : null,
 			subject: typeof payload.subject === "string" ? payload.subject : null,
 			...(payload.category === "promotions" || payload.category === "transactions" ? { category: payload.category } : {}),
+			...(payload.tab === "promotions" || payload.tab === "transactions" ? { tab: payload.tab } : {}),
 		};
 	} catch {
 		return null;
@@ -74,15 +75,16 @@ export async function showBrowserNewMessageNotification(event: NewMessageEvent):
 	if (await hasActivePushSubscription().catch(() => false)) return;
 
 	try {
-		const notification = new Notification(event.subject || "New email", {
-			// Same label as Web Push: the name beside the real address.
-			body: `From ${formatSenderLabel(event.from, event.fromName)}`,
+		// Same content as Web Push.
+		const content = buildNewMessagePushContent(event);
+		const notification = new Notification(content.title, {
+			body: content.body,
 			icon: "/icon-96.png",
-			tag: event.messageId,
+			tag: content.tag,
 		});
 		notification.onclick = () => {
 			window.focus();
-			window.location.assign(`/inbox/${event.messageId}`);
+			window.location.assign(content.url);
 			notification.close();
 		};
 	} catch {

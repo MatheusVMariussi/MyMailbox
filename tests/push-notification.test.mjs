@@ -10,7 +10,7 @@ const outDir = mkdtempSync(join(root, "node_modules", "mymailbox-push-notificati
 after(() => rmSync(outDir, { recursive: true, force: true }));
 
 await build({
-	entryPoints: { push: join(root, "src/lib/push/server.ts") },
+	entryPoints: { push: join(root, "src/lib/push/new-message-content-utils.ts") },
 	outdir: outDir,
 	outExtension: { ".js": ".mjs" },
 	bundle: true,
@@ -33,19 +33,25 @@ const payload = {
 	subject: "Your verification code",
 };
 
-test("Web Push shows the subject and the sender", () => {
+test("a notification is the sender as title and the subject as text, nothing more", () => {
 	const content = buildNewMessagePushContent(payload);
-	assert.equal(content.title, "Your verification code");
-	assert.equal(content.body, "From Example <alerts@example.test>");
+	assert.equal(content.title, "Example");
+	assert.equal(content.body, "Your verification code");
 	assert.equal(content.tag, "msg_123");
 	assert.equal(content.url, "/inbox/msg_123");
+	assert.doesNotMatch(`${content.title} ${content.body}`, /alerts@example\.test|From /);
 });
 
-test("Web Push names the sender once and always shows the bare address", () => {
-	const full = buildNewMessagePushContent({ ...payload, from: '"Example" <alerts@example.test>', fromName: "Example" });
-	assert.equal(full.body, "From Example <alerts@example.test>");
+test("without a name the title is the bare address, and without a subject the text says so", () => {
+	const unnamed = buildNewMessagePushContent({ ...payload, from: '"Header Name" <alerts@example.test>', fromName: null, subject: "  " });
+	assert.equal(unnamed.title, "alerts@example.test");
+	assert.equal(unnamed.body, "No subject");
 	const renamed = buildNewMessagePushContent({ ...payload, from: '"Header Name" <alerts@example.test>', fromName: "Manual Name" });
-	assert.equal(renamed.body, "From Manual Name <alerts@example.test>");
-	const unnamed = buildNewMessagePushContent({ ...payload, from: '"Header Name" <alerts@example.test>', fromName: null });
-	assert.equal(unnamed.body, "From alerts@example.test");
+	assert.equal(renamed.title, "Manual Name");
+});
+
+test("tapping a notification opens the message in the tab that lists it", () => {
+	assert.equal(buildNewMessagePushContent({ ...payload, category: "transactions", tab: "transactions" }).url, "/inbox/transactions/msg_123");
+	assert.equal(buildNewMessagePushContent({ ...payload, category: "promotions", tab: "promotions" }).url, "/inbox/promotions/msg_123");
+	assert.equal(buildNewMessagePushContent({ ...payload, category: "transactions" }).url, "/inbox/msg_123");
 });

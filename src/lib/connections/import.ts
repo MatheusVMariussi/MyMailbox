@@ -16,6 +16,8 @@ import { newId } from "@/lib/ids";
 import { addMessageLabels } from "@/lib/labels/service";
 import { resolveProjectSafely } from "@/lib/projects/service";
 import { findSenderOverride } from "@/lib/promotions/classify";
+import { isSilentPromotion } from "@/lib/promotions/mode-utils";
+import { loadPromotionModes, type PromotionMode } from "@/lib/promotions/settings";
 import { toSenderAddress, type CategoryOverride } from "@/lib/promotions/classify-utils";
 import { getMailboxNotificationUserIds, notifyUsersOfNewMessage } from "@/lib/realtime/utils";
 import { categoryOfConnectedMail, directionFromLabels, localStateFromLabels } from "./remote-state-utils";
@@ -177,6 +179,9 @@ export async function importConnectedMessage(
 	if (options.notify && direction === "inbound" && state.status === "received") {
 		try {
 			const userIds = await getMailboxNotificationUserIds(env, target.mailboxId, target.userId);
+			// As for delivered mail: promotions a `separate` mailbox files away are not announced, and its transactions
+			// open in their tab. A failed lookup announces under General.
+			const mode = category ? (await loadPromotionModes(db, [target.mailboxId]).catch(() => new Map<string, PromotionMode>())).get(target.mailboxId) : undefined;
 			await notifyUsersOfNewMessage(env, userIds, buildNewMessageNotification({
 				messageId,
 				mailboxId: target.mailboxId,
@@ -184,7 +189,8 @@ export async function importConnectedMessage(
 				contact,
 				subject: parsed.subject,
 				category,
-			}));
+				mode,
+			}), { silent: isSilentPromotion(category, mode) });
 		} catch (error) {
 			console.error(`Notification for connected message ${remote.id} failed`, error);
 		}
