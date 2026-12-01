@@ -52,8 +52,11 @@ function isStoredShell(response) {
 		&& (response.headers.get("content-type") || "").includes("text/html");
 }
 
-async function networkPage(event) {
-	return (await event.preloadResponse) || (await fetch(event.request));
+// Navigation preload stays off (see activate): once a page is answered from the stored shell, WebKit never
+// settles `preloadResponse`, so a refresh waiting on it never ran and the installed iOS app kept the first
+// build it stored, whatever was deployed after.
+function networkPage(event) {
+	return fetch(event.request);
 }
 
 async function offlinePage() {
@@ -176,7 +179,7 @@ self.addEventListener("activate", (event) => {
 			const names = await caches.keys();
 			const stale = names.filter((name) => OWN_PREFIXES.some((prefix) => name.startsWith(prefix)) && !OWN_CACHES.includes(name));
 			await Promise.all(stale.map((name) => caches.delete(name)));
-			await self.registration.navigationPreload?.enable();
+			await self.registration.navigationPreload?.disable();
 			await self.clients.claim();
 			// Heal a cache the install step could not fill; not awaited so a slow network never delays activation.
 			caches
@@ -185,21 +188,23 @@ self.addEventListener("activate", (event) => {
 					if (!(await cache.match(OFFLINE_URL))) await cache.add(OFFLINE_URL);
 				})
 				.catch(() => {});
-			// Store the start page's shell now, so the very next start opens from the device.
-			if (CACHES_APP) {
-				const start = shellKey(new URL("/inbox", self.location.origin));
-				caches
-					.match(start, { cacheName: SHELL_CACHE, ignoreVary: true })
-					.then(async (stored) => {
-						if (stored) return;
-						const response = await fetch(start.url);
-						if (isStoredShell(response)) await storeShell(start, response);
-					})
-					.catch(() => {});
-			}
+			if (CACHES_APP) refreshStoredShells().catch(() => {});
 		})(),
 	);
 });
+
+// A new worker usually arrives with a deploy, so every stored shell (and the start page's, so the very
+// next start opens from the device) is fetched again now instead of one start later. One at a time:
+// the shells name the same build files, so after the first one they are already on the device.
+async function refreshStoredShells() {
+	const shells = await caches.open(SHELL_CACHE);
+	const urls = new Set([shellKey(new URL("/inbox", self.location.origin)).url, ...(await shells.keys()).map((request) => request.url)]);
+	for (const url of urls) {
+		const key = shellKey(new URL(url));
+		const response = await fetch(key.url);
+		if (isStoredShell(response)) await storeShell(key, response);
+	}
+}
 
 self.addEventListener("message", (event) => {
 	if (event.data?.type === "SKIP_WAITING") self.skipWaiting();

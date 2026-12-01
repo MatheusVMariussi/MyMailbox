@@ -27,8 +27,8 @@ function loadWorker({ networkFetch = async () => new Response("ok"), cached = ne
 			calls.put.push(request);
 			stored.set(typeof request === "string" ? request : request.url, response);
 		},
-		keys: async () => [...stored.keys()],
-		delete: async (key) => stored.delete(key),
+		keys: async () => [...stored.keys()].map((url) => new Request(url)),
+		delete: async (key) => stored.delete(typeof key === "string" ? key : key.url),
 	};
 	const caches = {
 		open: async (name) => {
@@ -59,7 +59,7 @@ function loadWorker({ networkFetch = async () => new Response("ok"), cached = ne
 		addEventListener: (type, listener) => listeners.set(type, listener),
 		skipWaiting: () => {},
 		clients: { claim: async () => {}, matchAll: async () => windows },
-		registration: preload ? { navigationPreload: { enable: async () => calls.preload++ } } : {},
+		registration: preload ? { navigationPreload: { disable: async () => calls.preload++ } } : {},
 		location: { origin: `https://${hostname}`, hostname },
 	};
 	vm.runInNewContext(source, { self, caches, fetch, console: { log() {}, warn() {} }, URL, Promise, Response, Request });
@@ -153,27 +153,30 @@ test("a redirected cached offline page is served as a clean 200 response", async
 	assert.equal(await served.text(), "<html>offline</html>");
 });
 
-test("a navigation uses the preloaded response instead of fetching again", async () => {
-	const preloaded = new Response("preloaded");
-	const { listeners, calls } = loadWorker();
-	const request = { url: "https://mail.example.com/settings", mode: "navigate", method: "GET" };
-	let responded;
-	listeners.get("fetch")({ request, preloadResponse: Promise.resolve(preloaded), respondWith: (value) => (responded = value) });
-	assert.equal(await responded, preloaded);
-	assert.equal(calls.network.length, 0);
-});
-
-test("a navigation falls back to fetch when there is no preloaded response", async () => {
+// WebKit never settles `preloadResponse` once the page was answered from the stored shell; a refresh that
+// waited on it never ran, and the installed iOS app kept its first stored build.
+test("a navigation goes to the network without waiting on preloadResponse", async () => {
 	const network = new Response("net");
 	const { listeners, calls } = loadWorker({ networkFetch: async () => network });
 	const request = { url: "https://mail.example.com/settings", mode: "navigate", method: "GET" };
 	let responded;
-	listeners.get("fetch")({ request, preloadResponse: Promise.resolve(undefined), respondWith: (value) => (responded = value) });
+	listeners.get("fetch")({ request, preloadResponse: new Promise(() => {}), respondWith: (value) => (responded = value) });
 	assert.equal(await responded, network);
 	assert.equal(calls.network.length, 1);
 });
 
-test("activate enables navigation preload when supported", async () => {
+test("the stored shell is refreshed even when preloadResponse never settles", async () => {
+	const stored = new Map([["https://mail.example.com/inbox", html(shellOf("/_next/static/chunks/index-old.js"))]]);
+	const { listeners } = buildWorker({ page: shellOf("/_next/static/chunks/index-new.js"), stored, cached: new Map([["https://mail.example.com/inbox", html("<html>old shell</html>")]]) });
+	let responded;
+	const pending = [];
+	listeners.get("fetch")({ request: { url: "https://mail.example.com/inbox", mode: "navigate", method: "GET" }, preloadResponse: new Promise(() => {}), respondWith: (value) => (responded = value), waitUntil: (value) => pending.push(value) });
+	assert.equal(await (await responded).text(), "<html>old shell</html>");
+	await settle(pending);
+	assert.match(await stored.get("https://mail.example.com/inbox").text(), /index-new/);
+});
+
+test("activate turns navigation preload off", async () => {
 	const { listeners, calls } = loadWorker({ preload: true, inCache: true });
 	const event = {};
 	const pending = extendable(event);
@@ -451,4 +454,35 @@ test("storing the same build again, or a first shell, tells nobody", async () =>
 	const asked = [];
 	listeners.get("message")({ data: { type: "mymailbox:new-version-query" }, source: { postMessage: (message) => asked.push(message) } });
 	assert.deepEqual(asked, [], "nothing newer to report");
+});
+
+/** Lets a background chain that nobody awaits (activate's shell refresh) run to its end. */
+async function drain(rounds = 50) {
+	for (let i = 0; i < rounds; i += 1) await new Promise((resolve) => setImmediate(resolve));
+}
+
+test("activate fetches every stored shell and the start page again, and tells the open windows", async () => {
+	const received = [];
+	const window = { postMessage: (message) => received.push(message) };
+	const stored = new Map([["https://mail.example.com/sent", html(shellOf("/_next/static/chunks/index-old.js"))]]);
+	const { listeners } = buildWorker({ page: shellOf("/_next/static/chunks/index-new.js"), stored, windows: [window] });
+	const event = {};
+	const pending = extendable(event);
+	listeners.get("activate")(event);
+	await pending();
+	await drain();
+	assert.match(await stored.get("https://mail.example.com/sent").text(), /index-new/);
+	assert.match(await stored.get("https://mail.example.com/inbox").text(), /index-new/, "the start page is stored too");
+	assert.deepEqual(JSON.parse(JSON.stringify(received)), [{ type: "mymailbox:new-version", files: ["/_next/static/chunks/index-new.js"] }]);
+});
+
+test("activate keeps the stored shells when the network is down", async () => {
+	const stored = new Map([["https://mail.example.com/inbox", html("<html>old shell</html>")]]);
+	const { listeners } = loadWorker({ stored, networkFetch: async () => { throw new TypeError("Failed to fetch"); } });
+	const event = {};
+	const pending = extendable(event);
+	listeners.get("activate")(event);
+	await assert.doesNotReject(pending());
+	await drain();
+	assert.equal(await stored.get("https://mail.example.com/inbox").text(), "<html>old shell</html>");
 });
