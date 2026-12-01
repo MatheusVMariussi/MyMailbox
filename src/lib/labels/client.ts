@@ -1,6 +1,7 @@
 "use client";
 
 import { AUTH_SESSION_CHANGED_EVENT, authFetch, getClientSessionKey } from "@/lib/auth/client";
+import { peekStartupJson } from "@/lib/offline/startup-cache";
 
 const CACHE_TTL_MS = 15_000;
 const MAX_CACHE_ENTRIES = 32;
@@ -44,6 +45,16 @@ export function invalidateLabelCache(): void {
 	if (typeof window !== "undefined") window.dispatchEvent(new window.Event(LABELS_CHANGED_EVENT));
 }
 
+function labelsUrl(mailboxId: string): string {
+	const query = new URLSearchParams(mailboxId === ALL_MAILBOXES ? {} : { mailboxId }).toString();
+	return `/api/labels${query ? `?${query}` : ""}`;
+}
+
+/** The labels the installed app last saw for this mailbox (lib/offline/startup-cache.ts), for a first render. */
+export function peekStartupLabels<T extends LabelListResponse = LabelListResponse>(mailboxId: string): T | undefined {
+	return peekStartupJson<T>(labelsUrl(mailboxId));
+}
+
 /** The labels of one mailbox (or of all, with `ALL_MAILBOXES`), cached briefly and shared between concurrent callers. */
 export async function getMailboxLabels<T extends LabelListResponse = LabelListResponse>(
 	mailboxId: string,
@@ -69,9 +80,7 @@ export async function getMailboxLabels<T extends LabelListResponse = LabelListRe
 		let request = requests.get(key);
 		if (!request) {
 			request = (async () => {
-				const params = new URLSearchParams(mailboxId === ALL_MAILBOXES ? {} : { mailboxId });
-				const query = params.toString();
-				const response = await authFetch(`/api/labels${query ? `?${query}` : ""}`, { cache: "no-store" });
+				const response = await authFetch(labelsUrl(mailboxId), { cache: "no-store" });
 				const data = (await response.json()) as LabelListResponse;
 				if (!response.ok) throw new Error(data.error ?? "Unable to load labels");
 				if (requestEpoch !== epoch || sessionEpoch !== requestSessionEpoch ||

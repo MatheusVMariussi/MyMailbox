@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import type { Branding } from "@/lib/branding/types";
 import type { BrandingContextValue } from "./branding-provider-types";
 import { DEFAULT_BRANDING, fetchBranding } from "./branding-provider-utils";
+import { forgetStoredShell } from "@/lib/offline/shell-cache";
 
 const BrandingContext = createContext<BrandingContextValue | null>(null);
 
@@ -21,6 +22,8 @@ export function BrandingProvider({ children, initialBranding }: { children: Reac
 
 	async function refreshBranding() {
 		applyBranding(await fetchBranding());
+		// The installed app's stored page carries the previous name and icon.
+		void forgetStoredShell();
 	}
 
 	useEffect(() => {

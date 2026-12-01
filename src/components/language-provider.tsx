@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState, type
 import { DEFAULT_LOCALE, createTranslator, loadMessages, resolveLocale, serializeLocaleCookie } from "@/lib/i18n/utils";
 import type { Locale, Messages } from "@/lib/i18n/types";
 import type { LanguageState } from "./language-provider-types";
+import { forgetStoredShell } from "@/lib/offline/shell-cache";
 
 const LanguageContext = createContext<LanguageState>({
 	locale: DEFAULT_LOCALE,
@@ -33,6 +34,8 @@ export function LanguageProvider({ initialLocale, initialMessages, children }: {
 				// Keep the in-memory preference when cookie storage is unavailable.
 			}
 			document.documentElement.lang = nextLocale;
+			// The installed app's stored page was rendered in the previous language.
+			void forgetStoredShell();
 			setActive({ locale: nextLocale, messages });
 		}).catch(() => undefined);
 	}, []);

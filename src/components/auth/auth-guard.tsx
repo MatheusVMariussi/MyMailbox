@@ -1,8 +1,8 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { fetchSessionInfo, peekSessionInfo } from "@/hooks/use-current-user";
+import { useEffect, useLayoutEffect, useState } from "react";
+import { fetchSessionInfo, peekSessionInfo, peekStartupSessionInfo, verifyStartupSession } from "@/hooks/use-current-user";
 import type { AuthGuardProps } from "./auth-guard-types";
 import { LoadingTransition } from "@/components/loading-transition";
 import { saveUserTimeZonePreference } from "@/lib/time/client";
@@ -13,16 +13,26 @@ export function AuthGuard({ children, mode = "protected", requireMailbox, requir
 	const router = useRouter();
 	const [authorized, setAuthorized] = useState(mode === "public");
 
-	useEffect(() => {
+	// A layout effect: with a cached or kept session the check below finishes synchronously, so the page
+	// is authorized before the first paint instead of flashing the skeleton.
+	useLayoutEffect(() => {
 		let cancelled = false;
+
+		function reusableSession() {
+			if (mode !== "protected") return null;
+			// Login pages and onboarding change the answer, so only a finished setup is reused across navigations.
+			const cached = peekSessionInfo();
+			if (cached && cached.isSetup !== false && cached.hasMailboxes !== false) return cached;
+			// The installed app opens from the session it last saw, and the server confirms it in the background.
+			const kept = peekStartupSessionInfo();
+			if (!kept || kept.isSetup === false || kept.hasMailboxes === false) return null;
+			verifyStartupSession(kept, () => router.replace("/login"));
+			return kept;
+		}
 
 		async function checkSession() {
 			try {
-				// Login pages and onboarding change the answer, so only a finished setup is reused across navigations.
-				const cached = mode === "protected" ? peekSessionInfo() : null;
-				const response = cached && cached.isSetup !== false && cached.hasMailboxes !== false
-					? cached
-					: await fetchSessionInfo({ fresh: true });
+				const response = reusableSession() ?? await fetchSessionInfo({ fresh: true });
 				if (cancelled) return;
 				if (!response) {
 					setAuthorized(true);

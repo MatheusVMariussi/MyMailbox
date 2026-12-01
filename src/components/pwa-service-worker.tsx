@@ -4,8 +4,34 @@ import { useEffect } from "react";
 import { registerMyMailboxServiceWorker } from "@/lib/push/client";
 
 const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
+const STALE_BUILD_RELOAD_KEY = "mymailbox-stale-build-reload";
+const STALE_BUILD_RELOAD_WINDOW_MS = 30_000;
+
+/**
+ * The installed app can open on the previous build's shell (public/sw.js refreshes it in the background).
+ * A file of that build the server no longer has then fails to load; one reload opens the new build. A
+ * second failure right after is left to surface instead of reloading in a loop.
+ */
+function useStaleBuildReload() {
+	useEffect(() => {
+		const onPreloadError = (event: Event) => {
+			try {
+				const last = Number(sessionStorage.getItem(STALE_BUILD_RELOAD_KEY) ?? 0);
+				if (Date.now() - last < STALE_BUILD_RELOAD_WINDOW_MS) return;
+				sessionStorage.setItem(STALE_BUILD_RELOAD_KEY, String(Date.now()));
+			} catch {
+				return;
+			}
+			event.preventDefault();
+			window.location.reload();
+		};
+		window.addEventListener("vite:preloadError", onPreloadError);
+		return () => window.removeEventListener("vite:preloadError", onPreloadError);
+	}, []);
+}
 
 export function PwaServiceWorker() {
+	useStaleBuildReload();
 	useEffect(() => {
 		if (!("serviceWorker" in navigator)) return;
 		let cancelled = false;

@@ -24,7 +24,7 @@ MyMailbox is a personal webmail for your own domain: email and calendar running 
 ### Platform
 
 - **Accounts**: passwords, TOTP two-factor authentication, passkeys and password reset by email.
-- **Notifications**: Web Push and an installable web app with an offline page.
+- **Notifications**: Web Push and an installable web app that opens from the device with the last lists it saw, then refreshes them.
 - **Integrations**: scoped API keys, webhooks with retries and a [JMAP](https://jmap.io) server for external mail apps. See [API and integrations](docs/api.md).
 - **Admin**: users, domains, audit logs, scheduled backups to R2, database migrations from the admin page and your own app name and icon.
 - **Export**: download a mailbox as an `.mbox` file.

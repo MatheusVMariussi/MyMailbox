@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AUTH_SESSION_CHANGED_EVENT, authFetch } from "@/lib/auth/client";
+import { AUTH_SESSION_CHANGED_EVENT, authFetch, clearClientSession } from "@/lib/auth/client";
+import { clearStartupCache, peekStartupJson, writeStartupBody } from "@/lib/offline/startup-cache";
+import { SESSION_CACHE_KEY } from "@/lib/offline/startup-cache-utils";
 
 export type CurrentUser = {
 	id: string;
@@ -71,6 +73,8 @@ export function fetchSessionInfo({ fresh = false }: { fresh?: boolean } = {}): P
 				if (requestGeneration !== generation) return null;
 				cachedSession = info.status === 200 ? { info, at: Date.now() } : null;
 				cachedUser = info.user ?? null;
+				// Kept on the device so the installed app's next start opens without waiting for this answer.
+				if (info.status === 200 && info.user?.id) writeStartupBody(SESSION_CACHE_KEY, JSON.stringify(info));
 				return info;
 			})
 			.catch(() => null)
@@ -80,6 +84,43 @@ export function fetchSessionInfo({ fresh = false }: { fresh?: boolean } = {}): P
 		inflight = request;
 	}
 	return inflight;
+}
+
+/** The session the installed app last saw, for opening before the server answers; see verifyStartupSession. */
+export function peekStartupSessionInfo(): SessionInfo | null {
+	// Once the server has answered, the guard goes back to asking it.
+	if (startupSessionSettled) return null;
+	const info = peekStartupJson<SessionInfo>(SESSION_CACHE_KEY);
+	return info?.status === 200 && info.user?.id ? info : null;
+}
+
+let startupSessionCheck: Promise<void> | null = null;
+let startupSessionSettled = false;
+
+/**
+ * Confirms with the server, once per page load, a session the app opened from the device's copy. Signed
+ * out goes to the sign-in page (dropping the copy), another account reloads, and no answer (offline)
+ * leaves the copy on screen.
+ */
+export function verifyStartupSession(kept: SessionInfo, onSignedOut: () => void): void {
+	if (startupSessionCheck) return;
+	startupSessionCheck = fetchSessionInfo({ fresh: true }).then((fresh) => {
+		if (!fresh) {
+			// Offline: the next navigation asks again.
+			startupSessionCheck = null;
+			return;
+		}
+		startupSessionSettled = true;
+		if (fresh.status === 401) {
+			clearClientSession();
+			onSignedOut();
+			return;
+		}
+		if (fresh.status === 200 && fresh.user?.id !== kept.user?.id) {
+			clearStartupCache();
+			window.location.reload();
+		}
+	});
 }
 
 export function fetchCurrentUser(): Promise<CurrentUser | null> {
@@ -92,7 +133,7 @@ export function fetchCurrentUser(): Promise<CurrentUser | null> {
 }
 
 export function useCurrentUser(): CurrentUser | null {
-	const [user, setUser] = useState<CurrentUser | null>(cachedUser);
+	const [user, setUser] = useState<CurrentUser | null>(() => cachedUser ?? peekStartupSessionInfo()?.user ?? null);
 	const [reloadKey, setReloadKey] = useState(0);
 
 	useEffect(() => {

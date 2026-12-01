@@ -8,6 +8,7 @@ import { RouteLoadingBar } from "@/components/route-loading-bar";
 import { RouteSkeleton } from "@/components/route-skeleton";
 import type { LoadingTransitionProps } from "./loading-transition-types";
 import { ENTRY_PATHS, SPLASH_GUARD_SCRIPT, SPLASH_GUARD_STYLE } from "./loading-transition-utils";
+import { peekStartupSessionInfo } from "@/hooks/use-current-user";
 
 const MINIMUM_LOADING_TIME = 600;
 const COMPLETION_TIME = 220;
@@ -24,8 +25,10 @@ function arrivedFromInsideApp(): boolean {
 	} catch { return false; }
 }
 
+// The installed app opening from its device copy (lib/offline/startup-cache.ts) has its last screen ready,
+// so it goes straight there; the server's answers replace it as they arrive.
 function splashAlreadySeen(): boolean {
-	return hasShownInitialLoadingTransition || arrivedFromInsideApp();
+	return hasShownInitialLoadingTransition || arrivedFromInsideApp() || peekStartupSessionInfo() !== null;
 }
 
 

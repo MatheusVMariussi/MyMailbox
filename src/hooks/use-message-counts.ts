@@ -4,7 +4,7 @@ import { hasPendingOverlay, subscribePendingOverlay } from "@/lib/messages/field
 import { registerMessageRefresh } from "./message-refresh";
 import { hasMembershipOverlay, subscribeMembership } from "@/lib/messages/membership-store";
 import { applyCountsDelta } from "./counts-delta-utils";
-import { clearMessageCountsCache, fetchMessageCounts } from "./utils";
+import { clearMessageCountsCache, fetchMessageCounts, peekMessageCounts } from "./utils";
 
 const REFRESH_DEBOUNCE_MS = 150;
 
@@ -28,8 +28,9 @@ const emptyCounts: MessageCounts = {
 
 /** Counts for one mailbox or all (null); a project narrows the folder counts, never the per-project ones. */
 export function useMessageCounts(mailboxId?: string | null, enabled = true, projectId?: string | null) {
-	const [counts, setCounts] = useState<MessageCounts>(emptyCounts);
-	const [isLoading, setIsLoading] = useState(enabled);
+	// Counts already known (this page load's, or the installed app's last ones) paint at once; the load replaces them.
+	const [counts, setCounts] = useState<MessageCounts>(() => (enabled ? peekMessageCounts(mailboxId, projectId) : undefined) ?? emptyCounts);
+	const [isLoading, setIsLoading] = useState(() => enabled && !peekMessageCounts(mailboxId, projectId));
 	if (!enabled && isLoading) setIsLoading(false);
 
 	useEffect(() => {
@@ -68,7 +69,7 @@ export function useMessageCounts(mailboxId?: string | null, enabled = true, proj
 		if (hasPending()) {
 			clearMessageCountsCache();
 		} else {
-			void loadCounts().catch(() => undefined);
+			void loadCounts(false, !peekMessageCounts(mailboxId, projectId)).catch(() => undefined);
 		}
 		const unregisterRefresh = registerMessageRefresh(() => loadCounts(false, false));
 		function onMessagesChanged() {

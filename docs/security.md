@@ -62,6 +62,8 @@ server if you need that.
 
 The web app signs in with the `ep_session` cookie only: it is `HttpOnly`, `SameSite=Lax` and `Secure` on HTTPS, and the session token never appears in a response body or in browser storage, so a script injected into a page cannot read it. A session token sent as `Authorization: Bearer` is not accepted anywhere; API keys and app passwords keep their own Bearer and Basic authentication. Every state-changing request that authenticates with the cookie must come from the app's own origin (`Sec-Fetch-Site: same-origin`, or a matching `Origin`), whatever other headers it carries.
 
+So that the installed app opens at once, the browser keeps a copy of what the mail views first show: the mailboxes, labels, projects, counts and the first page of each folder (senders, subjects and snippets, not message bodies or attachments). It lives in the page's `localStorage` under a key that changes at every sign-in, is deleted at sign-out and sign-in, and is replaced by the server's answer within a second of opening. The service worker stores only the page shell (the same HTML for every account) and the build's static files, never API answers. On a shared computer, sign out rather than closing the tab.
+
 ## Sign-in throttling
 
 * **Per IP:** sign-in, the second step, step-up, first-run setup and app-password guesses spend the `LOGIN_RATE_LIMIT` (or `DEVICE_LOGIN_RATE_LIMIT`) binding. In production a missing binding refuses the request and logs why; a binding that throws lets the request through (so a limiter outage does not lock everyone out) and logs the error.

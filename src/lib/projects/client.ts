@@ -1,6 +1,7 @@
 "use client";
 
 import { AUTH_SESSION_CHANGED_EVENT, authFetch, getClientSessionKey } from "@/lib/auth/client";
+import { peekStartupJson } from "@/lib/offline/startup-cache";
 import type { ProjectListResponse } from "./client-types";
 import type { ProjectRestampResult } from "./types";
 
@@ -8,6 +9,7 @@ import type { ProjectRestampResult } from "./types";
 export const PROJECTS_CHANGED_EVENT = "mymailbox:projects-changed";
 
 const EMPTY: ProjectListResponse = { projects: [], domains: [] };
+const PROJECTS_URL = "/api/projects";
 let cached: { sessionToken: string | null; data: ProjectListResponse } | null = null;
 let request: { sessionToken: string | null; promise: Promise<ProjectListResponse> } | null = null;
 let epoch = 0;
@@ -33,7 +35,7 @@ export async function fetchProjects(): Promise<ProjectListResponse> {
 	if (cached?.sessionToken === sessionToken) return cached.data;
 	if (request?.sessionToken === sessionToken) return request.promise;
 	const requestEpoch = epoch;
-	const promise = authFetch("/api/projects", { cache: "no-store" }).then(async (response) => {
+	const promise = authFetch(PROJECTS_URL, { cache: "no-store" }).then(async (response) => {
 		const data = (await response.json().catch(() => null)) as (ProjectListResponse & { error?: string }) | null;
 		if (!response.ok || !data) throw new Error(data?.error ?? "Unable to load projects");
 		const result = { projects: data.projects ?? [], domains: data.domains ?? [] };
@@ -46,9 +48,11 @@ export async function fetchProjects(): Promise<ProjectListResponse> {
 	return promise;
 }
 
-/** The cached list, if any, so a first render can paint without waiting. */
+/** The cached list, or the one the installed app last saw (lib/offline/startup-cache.ts), so a first render can paint without waiting. */
 export function peekProjects(): ProjectListResponse | null {
-	return cached?.sessionToken === getClientSessionKey() ? cached.data : null;
+	if (cached?.sessionToken === getClientSessionKey()) return cached.data;
+	const kept = peekStartupJson<Partial<ProjectListResponse>>(PROJECTS_URL);
+	return kept ? { projects: kept.projects ?? [], domains: kept.domains ?? [] } : null;
 }
 
 /** Drops the cached list and tells every consumer (sidebar, rows, composer, settings) to reload. */

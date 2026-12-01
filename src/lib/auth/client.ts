@@ -2,6 +2,16 @@
 
 import { getUserTimeZone } from "@/lib/time/utils";
 import { clearUserTimeZonePreference } from "@/lib/time/client";
+import {
+	clearStartupCache,
+	dropStartupHandoffs,
+	noteStartupNetworkRequest,
+	rememberStartupResponse,
+	revalidateStartupEntry,
+	setStartupCacheSessionSource,
+	takeStartupResponse,
+} from "@/lib/offline/startup-cache";
+import { startupCacheKey } from "@/lib/offline/startup-cache-utils";
 import type {
 	AuthFetchOptions,
 	AuthSessionChangedDetail,
@@ -73,8 +83,12 @@ export function getClientSessionKey(): string | null {
 	return stored && stored !== SIGNED_OUT ? stored : null;
 }
 
+// The on-device copy of the mail views' first answers belongs to this key (lib/offline/startup-cache.ts).
+setStartupCacheSessionSource(getClientSessionKey);
+
 /** A sign-in or account switch: start a new key and tell listeners. */
 export function markClientSessionChanged(): void {
+	clearStartupCache();
 	writeSessionKey(newSessionKey());
 	clearUserTimeZonePreference();
 	dispatchAuthSessionChanged(true);
@@ -89,6 +103,7 @@ export function ensureClientSessionKey(): void {
 }
 
 export function clearClientSession(): void {
+	clearStartupCache();
 	writeSessionKey(SIGNED_OUT);
 	clearUserTimeZonePreference();
 	dispatchAuthSessionChanged(false);
@@ -102,7 +117,37 @@ export function getAuthHeaders(headers?: HeadersInit): Headers {
 	return nextHeaders;
 }
 
+function isGet(input: RequestInfo | URL, method: string | undefined): boolean {
+	if (method) return method.toUpperCase() === "GET";
+	return !(typeof Request !== "undefined" && input instanceof Request) || input.method === "GET";
+}
+
+/** The key a GET is kept under on the device for the installed app's next start, or null. */
+function startupKeyOf(input: RequestInfo | URL, method: string | undefined): string | null {
+	if (typeof window === "undefined" || !isGet(input, method)) return null;
+	const url = typeof Request !== "undefined" && input instanceof Request ? input.url : input instanceof URL ? input.href : String(input);
+	return startupCacheKey(url, window.location.origin);
+}
+
 export async function authFetch(input: RequestInfo | URL, init: AuthFetchOptions = {}): Promise<Response> {
+	const startupKey = getClientSessionKey() ? startupKeyOf(input, init.method) : null;
+	if (!startupKey) {
+		// A write makes any answer held from the device copy's background check out of date.
+		if (!isGet(input, init.method)) dropStartupHandoffs();
+		return networkFetch(input, init);
+	}
+	const kept = takeStartupResponse(startupKey);
+	if (kept) {
+		if (kept.stale) void revalidateStartupEntry(startupKey, () => networkFetch(input, init));
+		return kept.response;
+	}
+	const ticket = noteStartupNetworkRequest(startupKey);
+	const response = await networkFetch(input, init);
+	if (response.ok) rememberStartupResponse(startupKey, response, ticket);
+	return response;
+}
+
+async function networkFetch(input: RequestInfo | URL, init: AuthFetchOptions): Promise<Response> {
 	const { redirectOnUnauthorized = true, headers, ...requestInit } = init;
 	const response = await fetch(input, {
 		// Same-origin requests send the session cookie by default; say so in case a caller overrides it.

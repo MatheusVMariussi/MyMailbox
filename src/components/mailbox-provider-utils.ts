@@ -1,5 +1,8 @@
 import { authFetch, getClientSessionKey } from "@/lib/auth/client";
+import { peekStartupJson } from "@/lib/offline/startup-cache";
 import type { MailboxOption } from "./mailbox-provider";
+
+const MAILBOXES_URL = "/api/mailboxes";
 
 let mailboxesCache: MailboxOption[] | null = null;
 let mailboxesCacheSessionToken: string | null = null;
@@ -50,6 +53,33 @@ export function clearMailboxClientState() {
 	}
 }
 
+/** The fields the app keeps from an `/api/mailboxes` answer. */
+function toMailboxOptions(data: unknown): MailboxOption[] {
+	return ((data as { mailboxes?: MailboxOption[] }).mailboxes ?? []).map((m) => ({
+		id: m.id,
+		domainId: m.domainId,
+		localPart: m.localPart,
+		hostname: m.hostname,
+		displayName: m.displayName,
+		signature: m.signature,
+		autoReplyEnabled: m.autoReplyEnabled,
+		autoReplySubject: m.autoReplySubject,
+		autoReplyBody: m.autoReplyBody,
+		hasAvatar: m.hasAvatar,
+		type: m.type,
+		permission: m.permission,
+		isPrimary: m.isPrimary,
+		senderAddresses: m.senderAddresses,
+		provider: m.provider ?? null,
+	}));
+}
+
+/** The mailboxes the installed app last saw, for opening before the server answers. */
+export function peekStartupMailboxes(): MailboxOption[] | undefined {
+	const data = peekStartupJson<unknown>(MAILBOXES_URL);
+	return data ? toMailboxOptions(data) : undefined;
+}
+
 export async function fetchMailboxOptions(force = false): Promise<MailboxOption[]> {
 	const sessionToken = getClientSessionKey();
 	if (!force && mailboxesCache && mailboxesCacheSessionToken === sessionToken) return mailboxesCache;
@@ -57,30 +87,14 @@ export async function fetchMailboxOptions(force = false): Promise<MailboxOption[
 
 	const requestGeneration = cacheGeneration;
 	mailboxesRequestSessionToken = sessionToken;
-	mailboxesRequest = authFetch("/api/mailboxes")
+	mailboxesRequest = authFetch(MAILBOXES_URL)
 		.then(async (res) => {
 			// A failed request must not read as "no mailboxes": callers keep what they had.
 			if (!res.ok) throw new Error(`Unable to load mailboxes (${res.status})`);
 			return res.json();
 		})
 		.then((data) => {
-			const items = ((data as { mailboxes?: MailboxOption[] }).mailboxes ?? []).map((m) => ({
-				id: m.id,
-				domainId: m.domainId,
-				localPart: m.localPart,
-				hostname: m.hostname,
-				displayName: m.displayName,
-				signature: m.signature,
-				autoReplyEnabled: m.autoReplyEnabled,
-				autoReplySubject: m.autoReplySubject,
-				autoReplyBody: m.autoReplyBody,
-				hasAvatar: m.hasAvatar,
-				type: m.type,
-				permission: m.permission,
-				isPrimary: m.isPrimary,
-				senderAddresses: m.senderAddresses,
-				provider: m.provider ?? null,
-			}));
+			const items = toMailboxOptions(data);
 			if (requestGeneration === cacheGeneration) {
 				mailboxesCache = items;
 				mailboxesCacheSessionToken = sessionToken;

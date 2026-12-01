@@ -2,6 +2,24 @@
 const OFFLINE_CACHE_PREFIX = "mymailbox-offline-";
 const OFFLINE_CACHE = `${OFFLINE_CACHE_PREFIX}v1`;
 const OFFLINE_URL = "/offline.html";
+// The app shell (the HTML of the mail views) and the build's hashed files, so the installed app opens from the device.
+const SHELL_CACHE_PREFIX = "mymailbox-shell-";
+const SHELL_CACHE = `${SHELL_CACHE_PREFIX}v1`;
+const STATIC_CACHE_PREFIX = "mymailbox-static-";
+const STATIC_CACHE = `${STATIC_CACHE_PREFIX}v1`;
+const MAX_STATIC_ENTRIES = 600;
+// Build files a page names (script and style tags, and the RSC payload's client chunks).
+const BUILD_FILE = /\/_next\/static\/[A-Za-z0-9_\-.\/]+\.(?:js|css|woff2?)/g;
+const MAX_SHELL_FILES = 300;
+const OWN_CACHES = [OFFLINE_CACHE, SHELL_CACHE, STATIC_CACHE];
+const OWN_PREFIXES = [OFFLINE_CACHE_PREFIX, SHELL_CACHE_PREFIX, STATIC_CACHE_PREFIX];
+
+// The mail views. Their HTML is the same shell for every account: the dashboard renders on the client
+// after the session check, so the page holds the installation's name, icon and language, never mail.
+// A message URL (/inbox/<id>) is not a shell and always goes to the network.
+// `npm run dev` serves changing HTML and modules from localhost; caching them there would hide edits.
+const CACHES_APP = !["localhost", "127.0.0.1", "[::1]"].includes(self.location.hostname);
+const SHELL_PATH = /^\/(?:inbox|starred|snoozed|sent|drafts|scheduled|archived|spam|trash|promotions|subscriptions|contacts|calendar)\/?$|^\/labels\/[^/]+\/?$/;
 
 self.addEventListener("install", (event) => {
 	console.log("[sw] installed, activating immediately");
@@ -17,19 +35,101 @@ function plain(response) {
 	return new Response(response.body, { status: 200, statusText: "OK", headers: response.headers });
 }
 
-// Only top-level page loads fall back to the offline page, and only when the network request throws.
-// Responses are never written to the cache, so authenticated HTML and API data stay out of it.
+function shellKey(url) {
+	return new Request(`${url.origin}${url.pathname.replace(/\/$/, "")}`);
+}
+
+function isStoredShell(response) {
+	return response && response.status === 200 && !response.redirected && response.type === "basic"
+		&& (response.headers.get("content-type") || "").includes("text/html");
+}
+
+async function networkPage(event) {
+	return (await event.preloadResponse) || (await fetch(event.request));
+}
+
+async function offlinePage() {
+	return plain(await caches.match(OFFLINE_URL)) || Response.error();
+}
+
+async function pruneStatic(cache) {
+	const keys = await cache.keys();
+	await Promise.all(keys.slice(0, Math.max(0, keys.length - MAX_STATIC_ENTRIES)).map((key) => cache.delete(key)));
+}
+
+// A shell is stored only once every build file it names is on the device: a later start may come after
+// one more deploy, when the server no longer has this build's files. If one cannot be fetched (a deploy
+// in between), the previous shell stays.
+async function storeShell(key, response) {
+	const html = await response.clone().text();
+	const files = [...new Set(html.match(BUILD_FILE) || [])].slice(0, MAX_SHELL_FILES);
+	const statics = await caches.open(STATIC_CACHE);
+	const missing = [];
+	for (const file of files) if (!(await statics.match(file))) missing.push(file);
+	const fetched = await Promise.all(missing.map(async (file) => {
+		const answer = await fetch(file);
+		if (answer.status !== 200) throw new Error(`${file} answered ${answer.status}`);
+		return [file, answer];
+	}));
+	await Promise.all(fetched.map(([file, answer]) => statics.put(file, answer)));
+	if (fetched.length) await pruneStatic(statics);
+	await (await caches.open(SHELL_CACHE)).put(key, response);
+}
+
+// A mail view opens from the stored shell at once and the network refreshes it for the next start
+// (stale-while-revalidate). With no stored copy yet, it is the network, then the offline page.
+function shellPage(event, url) {
+	const key = shellKey(url);
+	const refreshed = (async () => {
+		const response = await networkPage(event);
+		if (isStoredShell(response)) event.waitUntil(storeShell(key, response.clone()).catch(() => {}));
+		return response;
+	})();
+	return (async () => {
+		const stored = await caches.match(key, { cacheName: SHELL_CACHE, ignoreVary: true });
+		if (stored) {
+			event.waitUntil(refreshed.catch(() => {}));
+			return stored;
+		}
+		try {
+			return await refreshed;
+		} catch {
+			return offlinePage();
+		}
+	})();
+}
+
+// The build's files are named by their content, so a stored copy never goes stale; old builds' files are
+// dropped oldest first once there are too many.
+async function staticFile(request) {
+	const cache = await caches.open(STATIC_CACHE);
+	const stored = await cache.match(request);
+	if (stored) return stored;
+	const response = await fetch(request);
+	// Only whole answers: a ranged (206) one cannot be stored.
+	if (response.status === 200 && response.type === "basic" && !request.headers?.has?.("range")) {
+		await cache.put(request, response.clone());
+		await pruneStatic(cache);
+	}
+	return response;
+}
+
+// Only the shell and the build's files are cached here. API answers and message pages never are; the
+// app keeps its own small copy of the mail views' first answers, per account (src/lib/offline/startup-cache.ts).
 self.addEventListener("fetch", (event) => {
-	if (event.request.mode !== "navigate") return;
-	event.respondWith(
-		(async () => {
-			try {
-				return (await event.preloadResponse) || (await fetch(event.request));
-			} catch {
-				return plain(await caches.match(OFFLINE_URL)) || Response.error();
-			}
-		})(),
-	);
+	const { request } = event;
+	if (request.method !== "GET") return;
+	const url = new URL(request.url);
+	if (url.origin !== self.location.origin) return;
+	if (request.mode === "navigate") {
+		if (CACHES_APP && SHELL_PATH.test(url.pathname)) {
+			event.respondWith(shellPage(event, url));
+			return;
+		}
+		event.respondWith(networkPage(event).catch(offlinePage));
+		return;
+	}
+	if (CACHES_APP && url.pathname.startsWith("/_next/static/")) event.respondWith(staticFile(request));
 });
 
 self.addEventListener("activate", (event) => {
@@ -37,7 +137,8 @@ self.addEventListener("activate", (event) => {
 	event.waitUntil(
 		(async () => {
 			const names = await caches.keys();
-			await Promise.all(names.filter((name) => name.startsWith(OFFLINE_CACHE_PREFIX) && name !== OFFLINE_CACHE).map((name) => caches.delete(name)));
+			const stale = names.filter((name) => OWN_PREFIXES.some((prefix) => name.startsWith(prefix)) && !OWN_CACHES.includes(name));
+			await Promise.all(stale.map((name) => caches.delete(name)));
 			await self.registration.navigationPreload?.enable();
 			await self.clients.claim();
 			// Heal a cache the install step could not fill; not awaited so a slow network never delays activation.
@@ -47,6 +148,18 @@ self.addEventListener("activate", (event) => {
 					if (!(await cache.match(OFFLINE_URL))) await cache.add(OFFLINE_URL);
 				})
 				.catch(() => {});
+			// Store the start page's shell now, so the very next start opens from the device.
+			if (CACHES_APP) {
+				const start = shellKey(new URL("/inbox", self.location.origin));
+				caches
+					.match(start, { cacheName: SHELL_CACHE, ignoreVary: true })
+					.then(async (stored) => {
+						if (stored) return;
+						const response = await fetch(start.url);
+						if (isStoredShell(response)) await storeShell(start, response);
+					})
+					.catch(() => {});
+			}
 		})(),
 	);
 });

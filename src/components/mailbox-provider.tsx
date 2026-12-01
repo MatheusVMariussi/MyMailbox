@@ -14,6 +14,7 @@ import {
 	fetchMailboxOptions,
 	isIdentityMailbox,
 	MAILBOXES_CHANGED_EVENT,
+	peekStartupMailboxes,
 	pickSelectedMailbox,
 	SELECTED_MAILBOX_STORAGE_KEY,
 } from "./mailbox-provider-utils";
@@ -60,10 +61,20 @@ export function useSelectedMailbox() {
 	return ctx;
 }
 
+function readStoredMailboxId(): string | null {
+	try {
+		return localStorage.getItem(SELECTED_MAILBOX_STORAGE_KEY);
+	} catch {
+		return null;
+	}
+}
+
 export function MailboxProvider({ children }: { children: ReactNode }) {
-	const [mailboxes, setMailboxes] = useState<MailboxOption[]>([]);
-	const [selectedMailbox, setSelectedMailboxState] = useState<MailboxOption | null>(null);
-	const [isLoading, setIsLoading] = useState(true);
+	// The installed app opens with the mailboxes it last saw; the load below replaces them.
+	const [kept] = useState(() => (typeof window === "undefined" ? undefined : peekStartupMailboxes()));
+	const [mailboxes, setMailboxes] = useState<MailboxOption[]>(kept ?? []);
+	const [selectedMailbox, setSelectedMailboxState] = useState<MailboxOption | null>(() => (kept ? pickSelectedMailbox(kept, readStoredMailboxId()) : null));
+	const [isLoading, setIsLoading] = useState(!kept);
 
 	const loadId = useRef(0);
 

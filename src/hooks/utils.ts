@@ -1,4 +1,5 @@
 import { authFetch } from "@/lib/auth/client";
+import { peekStartupJson } from "@/lib/offline/startup-cache";
 import { getUserTimeZone } from "@/lib/time/utils";
 import { patchCachedMessage } from "@/lib/messages/detail-cache";
 import {
@@ -239,6 +240,20 @@ export function clearMessageClientState() {
 	clearMembershipState();
 }
 
+function messageCountsUrl(mailboxId?: string | null, projectId?: string | null): string {
+	const params = new URLSearchParams();
+	if (mailboxId) params.set("mailboxId", mailboxId);
+	if (projectId) params.set("projectId", projectId);
+	const query = params.toString();
+	return `/api/messages/counts${query ? `?${query}` : ""}`;
+}
+
+/** Counts already known: this page load's, or the ones the installed app last saw (lib/offline/startup-cache.ts). */
+export function peekMessageCounts(mailboxId?: string | null, projectId?: string | null): MessageCounts | undefined {
+	const cached = messageCountsCache.get(`${mailboxId ?? "all"}\u0000${projectId ?? ""}`);
+	return cached ?? peekStartupJson<{ counts?: MessageCounts }>(messageCountsUrl(mailboxId, projectId))?.counts;
+}
+
 export async function fetchMessageCounts(mailboxId?: string | null, force = false, projectId?: string | null): Promise<MessageCounts | undefined> {
 	const key = `${mailboxId ?? "all"}\u0000${projectId ?? ""}`;
 	if (!force && messageCountsCache.has(key)) return messageCountsCache.get(key);
@@ -247,11 +262,7 @@ export async function fetchMessageCounts(mailboxId?: string | null, force = fals
 	const requestGeneration = messageCacheGeneration;
 	const countsGeneration = messageCountsGeneration;
 	const request = (async () => {
-		const params = new URLSearchParams();
-		if (mailboxId) params.set("mailboxId", mailboxId);
-		if (projectId) params.set("projectId", projectId);
-		const query = params.toString();
-		const res = await authFetch(`/api/messages/counts${query ? `?${query}` : ""}`);
+		const res = await authFetch(messageCountsUrl(mailboxId, projectId));
 		if (!res.ok) throw new Error(`Message counts request failed (${res.status})`);
 		const data = (await res.json()) as { counts?: MessageCounts };
 		const counts = data.counts;
@@ -273,9 +284,10 @@ export async function fetchMessageCounts(mailboxId?: string | null, force = fals
 	return request;
 }
 
+/** The list already known: this page load's, or the first page the installed app last saw (lib/offline/startup-cache.ts). */
 export function peekMessageList(params: URLSearchParams): MessageListResponse | undefined {
 	const key = params.toString();
-	const response = messageListCache.get(key);
+	const response = messageListCache.get(key) ?? peekStartupJson<MessageListResponse>(`/api/messages?${key}`);
 	if (!response) return undefined;
 	return applyMembershipToList(applyPendingToMessageList(response), key);
 }
