@@ -165,7 +165,10 @@ export function MessageSplitLayout({
 					data-message-list-pane=""
 				>
 					<div className="h-full overflow-hidden" style={{ width: readingPaneRight && splitViewport ? renderedListWidth : "100%" }}>
+						{/* The Inbox tabs change the folder inside this layout. A fresh list paints the new folder's cached
+						    page at once (useMessages reads it on mount) instead of showing the old folder's rows. */}
 						<MessageFolderPage
+							key={folderKey}
 							config={config}
 							compact={readingPaneRight}
 							selectedMessageId={selectedMessageId}

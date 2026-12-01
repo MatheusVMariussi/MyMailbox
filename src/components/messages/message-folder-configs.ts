@@ -1,4 +1,6 @@
 import { Archive, Clock, CalendarClock, MailOpen, Receipt, Send, ShieldAlert, Star, Tag, Trash2 } from "@/components/icons";
+import { CATEGORY_HREFS } from "@/lib/promotions/route-utils";
+import type { MoveTarget } from "@/lib/promotions/move-utils";
 import type { MessageFolderConfig } from "./types";
 
 export const inboxFolderConfig: MessageFolderConfig = {
@@ -7,7 +9,7 @@ export const inboxFolderConfig: MessageFolderConfig = {
 	titleKey: "navigation.inbox",
 	emptyTextKey: "folder.empty.inbox",
 	emptyText: "No emails",
-	hrefPrefix: "/inbox",
+	hrefPrefix: CATEGORY_HREFS.inbox,
 	icon: Star,
 	// headerIcons: [MailOpen, Clock],
 	showRowBadge: false,
@@ -19,7 +21,7 @@ export const promotionsFolderConfig: MessageFolderConfig = {
 	titleKey: "navigation.promotions",
 	emptyTextKey: "folder.empty.promotions",
 	emptyText: "No promotions",
-	hrefPrefix: "/promotions",
+	hrefPrefix: CATEGORY_HREFS.promotions,
 	icon: Tag,
 	badgeVariant: "outline",
 };
@@ -30,9 +32,16 @@ export const transactionsFolderConfig: MessageFolderConfig = {
 	titleKey: "navigation.transactions",
 	emptyTextKey: "folder.empty.transactions",
 	emptyText: "No orders, payments or deliveries",
-	hrefPrefix: "/transactions",
+	hrefPrefix: CATEGORY_HREFS.transactions,
 	icon: Receipt,
 	badgeVariant: "outline",
+};
+
+/** The list the Inbox layout shows for each of its views (General, Promotions, Transactions). */
+export const inboxViewConfigs: Readonly<Record<MoveTarget, MessageFolderConfig>> = {
+	inbox: inboxFolderConfig,
+	promotions: promotionsFolderConfig,
+	transactions: transactionsFolderConfig,
 };
 
 export const starredFolderConfig: MessageFolderConfig = {

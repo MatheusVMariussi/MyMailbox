@@ -1,5 +1,6 @@
 import type { PluralKey, TranslationKey } from "@/lib/i18n/types";
 import { isMessageCategory, MESSAGE_CATEGORIES, type MessageCategory } from "@/lib/promotions/classify-utils";
+import { categoryOfPath } from "@/lib/promotions/route-utils";
 
 /** Where a received message can be filed: the general inbox or one category. */
 export type MoveTarget = "inbox" | MessageCategory;
@@ -17,8 +18,7 @@ export function canMoveCategory(input: { mode: string | undefined; permission: s
 
 /** The list a reader page was opened from, by its path: only Inbox and the category views offer a move, as their list rows do. */
 export function readerFolderOf(pathname: string): MoveTarget | "other" {
-	const first = pathname.split("/")[1];
-	return first === "inbox" || isMessageCategory(first) ? first : "other";
+	return categoryOfPath(pathname) ?? "other";
 }
 
 /** Every place a message is not in, in tab order: a category row can go to the inbox or the other category, an inbox row (unclassified or `primary`) to each category. */

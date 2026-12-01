@@ -1,5 +1,7 @@
-/** Folder routes whose lists a project filter narrows. */
-const LIST_ROOTS = ["/inbox", "/promotions", "/transactions", "/starred", "/snoozed", "/sent", "/scheduled", "/drafts", "/archived", "/spam", "/trash"];
+import { CATEGORY_HREFS } from "@/lib/promotions/route-utils";
+
+/** Folder routes whose lists a project filter narrows; the Inbox tabs come before `/inbox`, which prefixes them. */
+const LIST_ROOTS = [CATEGORY_HREFS.promotions, CATEGORY_HREFS.transactions, "/inbox", "/starred", "/snoozed", "/sent", "/scheduled", "/drafts", "/archived", "/spam", "/trash"];
 
 /**
  * Where to show a list after the project filter changes: the list itself when one is open (a reader route

@@ -10,7 +10,7 @@ const temp = mkdtempSync(join(root, "node_modules", "mymailbox-promotions-move-u
 after(() => rmSync(temp, { recursive: true, force: true }));
 await build({
 	stdin: {
-		contents: `export * from "./src/lib/promotions/move-utils.ts";`,
+		contents: `export * from "./src/lib/promotions/move-utils.ts"; export * from "./src/lib/promotions/route-utils.ts";`,
 		resolveDir: root,
 		sourcefile: "entry.ts",
 		loader: "ts",
@@ -30,9 +30,23 @@ const base = { mode: "show", permission: "full_access", direction: "inbound", st
 test("the reader offers Move only inside the Inbox and category views, like the list rows", () => {
 	assert.equal(u.readerFolderOf("/inbox/abc"), "inbox");
 	assert.equal(u.readerFolderOf("/inbox"), "inbox");
-	assert.equal(u.readerFolderOf("/promotions/abc"), "promotions");
-	assert.equal(u.readerFolderOf("/transactions/abc"), "transactions");
-	for (const path of ["/sent/abc", "/trash/abc", "/spam/abc", "/archive/abc", "/starred/abc", "/folders/x/abc", "/search", "/inboxes/abc", "/promotions-old/abc", ""]) assert.equal(u.readerFolderOf(path), "other", path);
+	assert.equal(u.readerFolderOf("/inbox/promotions/abc"), "promotions");
+	assert.equal(u.readerFolderOf("/inbox/transactions/abc"), "transactions");
+	assert.equal(u.readerFolderOf("/inbox/promotions"), "promotions");
+	for (const path of ["/sent/abc", "/trash/abc", "/spam/abc", "/archive/abc", "/starred/abc", "/folders/x/abc", "/search", "/inboxes/abc", "/promotions/abc", "/promotions-old/abc", ""]) assert.equal(u.readerFolderOf(path), "other", path);
+});
+
+test("the categories live under /inbox, and their old paths map to the new ones", () => {
+	assert.deepEqual(u.CATEGORY_HREFS, { inbox: "/inbox", promotions: "/inbox/promotions", transactions: "/inbox/transactions" });
+	assert.equal(u.categoryOfPath("/inbox"), "inbox");
+	assert.equal(u.categoryOfPath("/inbox/"), "inbox");
+	assert.equal(u.categoryOfPath("/inbox/msg_1"), "inbox");
+	assert.equal(u.categoryOfPath("/inbox/transactions"), "transactions");
+	assert.equal(u.categoryOfPath("/inbox/promotions/msg_1"), "promotions");
+	for (const path of ["/promotions", "/sent", "/inboxes/promotions", "/labels/inbox", ""]) assert.equal(u.categoryOfPath(path), null, path);
+	assert.equal(u.movedCategoryPath("promotions"), "/inbox/promotions");
+	assert.equal(u.movedCategoryPath("transactions", []), "/inbox/transactions");
+	assert.equal(u.movedCategoryPath("promotions", ["msg 1"]), "/inbox/promotions/msg%201");
 });
 
 test("Move to Promotions / Inbox is offered only with Promotions on, full access and received mail", () => {

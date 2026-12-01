@@ -12,7 +12,7 @@ import { useSidebar } from "./sidebar-state";
 import { useCompose } from "./compose/compose-context";
 import { Tooltip } from "./ui/tooltip";
 import { FULL_ROUTE_PREFETCH } from "@/lib/navigation/prefetch";
-import { preloadMailboxPage } from "./components-nav-utils";
+import { isNavLinkActive, preloadMailboxPage } from "./components-nav-utils";
 import type { NavLink } from "./components-nav-types";
 
 type Props = {
@@ -38,7 +38,7 @@ export function NavItem({ link, iconClassName, labelClassName, wrap }: Props) {
 
   const Icon = link.icon;
   if (!Icon) return null;
-  const active = pathname === link.href || pathname.startsWith(`${link.href}/`);
+  const active = isNavLinkActive(pathname, link);
   const classes = cn(
     "relative flex h-8 items-center gap-3 rounded-lg text-sm text-ink-soft transition-colors duration-150 ease-out-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none max-md:min-h-11 max-md:text-base",
     minimal && "mx-auto w-10 justify-center px-0",

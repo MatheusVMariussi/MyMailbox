@@ -125,6 +125,8 @@ test("the sidebar lists labels for one mailbox, never for the unified view of se
 test("changing the project filter keeps the open list and leaves a reader for its list", () => {
 	assert.equal(m.listRootFor("/sent"), "/sent");
 	assert.equal(m.listRootFor("/inbox/msg_123"), "/inbox");
+	assert.equal(m.listRootFor("/inbox/promotions"), "/inbox/promotions");
+	assert.equal(m.listRootFor("/inbox/transactions/msg_1"), "/inbox/transactions");
 	assert.equal(m.listRootFor("/labels/l-a,l-b/msg_1"), "/labels/l-a,l-b");
 	assert.equal(m.listRootFor("/settings/projects"), "/inbox");
 	assert.equal(m.listRootFor("/contacts"), "/inbox");

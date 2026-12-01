@@ -8,6 +8,7 @@ import { Archive, BellOff, CalendarClock, Clock, FileText, Inbox, MailPlus, More
 import { useSelectedMailbox } from "@/components/mailbox-provider";
 import { useMessageCounts } from "@/hooks/use-message-counts";
 import { hasActivePromotions, showsCategoryNav } from "@/lib/promotions/ui-utils";
+import { CATEGORY_HREFS } from "@/lib/promotions/route-utils";
 import { NavItem } from "./components-nav";
 import type { NavLink } from "./components-nav-types";
 import type { NavLabel } from "./dashboard-nav-types";
@@ -33,8 +34,8 @@ import { useSidebar } from "./sidebar-state";
 const links = [
   { href: "/compose", labelKey: "navigation.compose", icon: MailPlus, primary: true },
   { href: "/inbox", labelKey: "navigation.inbox", icon: Inbox, preloadMessages: true },
-  { href: "/promotions", labelKey: "navigation.promotions", icon: Tag, preloadMessages: true },
-  { href: "/transactions", labelKey: "navigation.transactions", icon: Receipt, preloadMessages: true },
+  { href: CATEGORY_HREFS.promotions, labelKey: "navigation.promotions", icon: Tag, preloadMessages: true },
+  { href: CATEGORY_HREFS.transactions, labelKey: "navigation.transactions", icon: Receipt, preloadMessages: true },
   { href: "/starred", labelKey: "navigation.starred", icon: Star, preloadMessages: true },
   { href: "/snoozed", labelKey: "navigation.snoozed", icon: Clock, preloadMessages: true },
   { href: "/sent", labelKey: "navigation.sent", icon: Send, preloadMessages: true },
@@ -100,15 +101,16 @@ export function DashboardNav({ className }: { className?: string }) {
   const promotionsOn = hasActivePromotions(counts.promotionModes);
   // With the General · Promotions · Transactions tabs on screen, the category views leave the sidebar.
   const categoryNav = showsCategoryNav(counts.promotionModes, scope.mailboxId ?? null);
-  const linksWithCounts: NavLink[] = links.filter((link) => (link.href !== "/scheduled" || counts.folders.scheduled.total > 0) && ((link.href !== "/promotions" && link.href !== "/transactions") || categoryNav) && (link.href !== "/subscriptions" || promotionsOn)).map(({ labelKey, ...rest }): NavLink => {
+  const linksWithCounts: NavLink[] = links.filter((link) => (link.href !== "/scheduled" || counts.folders.scheduled.total > 0) && ((link.href !== CATEGORY_HREFS.promotions && link.href !== CATEGORY_HREFS.transactions) || categoryNav) && (link.href !== "/subscriptions" || promotionsOn)).map(({ labelKey, ...rest }): NavLink => {
     const link = { ...rest, label: t(labelKey) };
     if (link.href === "/inbox") {
-      return { ...link, count: getFolderNavCount("inbox", counts.folders) };
+      // With the categories listed beside it, Inbox is not highlighted on their pages, which sit below /inbox.
+      return { ...link, count: getFolderNavCount("inbox", counts.folders), activeExcept: categoryNav ? [CATEGORY_HREFS.promotions, CATEGORY_HREFS.transactions] : undefined };
     }
-    if (link.href === "/promotions") {
+    if (link.href === CATEGORY_HREFS.promotions) {
       return { ...link, count: getFolderNavCount("promotions", counts.folders) };
     }
-    if (link.href === "/transactions") {
+    if (link.href === CATEGORY_HREFS.transactions) {
       return { ...link, count: getFolderNavCount("transactions", counts.folders) };
     }
     if (link.href === "/starred") {

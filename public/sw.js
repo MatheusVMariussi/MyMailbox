@@ -27,7 +27,7 @@ let newestBuild = null;
 // A message URL (/inbox/<id>) is not a shell and always goes to the network.
 // `npm run dev` serves changing HTML and modules from localhost; caching them there would hide edits.
 const CACHES_APP = !["localhost", "127.0.0.1", "[::1]"].includes(self.location.hostname);
-const SHELL_PATH = /^\/(?:inbox|starred|snoozed|sent|drafts|scheduled|archived|spam|trash|promotions|transactions|subscriptions|contacts|calendar)\/?$|^\/labels\/[^/]+\/?$/;
+const SHELL_PATH = /^\/(?:inbox(?:\/(?:promotions|transactions))?|starred|snoozed|sent|drafts|scheduled|archived|spam|trash|subscriptions|contacts|calendar)\/?$|^\/labels\/[^/]+\/?$/;
 
 self.addEventListener("install", (event) => {
 	console.log("[sw] installed, activating immediately");
@@ -214,6 +214,11 @@ async function refreshStoredShells() {
 	const urls = new Set([shellKey(new URL("/inbox", self.location.origin)).url, ...(await shells.keys()).map((request) => request.url)]);
 	for (const url of urls) {
 		const key = shellKey(new URL(url));
+		// A path that is no longer a mail view (/promotions moved to /inbox/promotions) only redirects now.
+		if (!SHELL_PATH.test(new URL(key.url).pathname)) {
+			await shells.delete(key);
+			continue;
+		}
 		const response = await fetch(key.url);
 		if (isStoredShell(response)) await storeShell(key, response);
 	}

@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, type MouseEvent } from "react";
 import Link from "next/link";
 import { useLanguage } from "@/components/language-provider";
 import type { MessageCounts } from "@/hooks/types";
 import type { TranslationKey } from "@/lib/i18n/types";
 import type { MoveTarget } from "@/lib/promotions/move-utils";
+import { CATEGORY_HREFS } from "@/lib/promotions/route-utils";
 import { cn } from "@/lib/utils";
 import { CATEGORY_TARGET_ICONS } from "./category-target-icons";
 
@@ -13,15 +14,26 @@ type CategoryTab = { id: MoveTarget; href: string; labelKey: TranslationKey; ton
 
 /** In tab order. The colours match the category chips: General keeps the accent, Promotions amber, Transactions emerald. */
 const TABS: readonly CategoryTab[] = [
-	{ id: "inbox", href: "/inbox", labelKey: "navigation.general", tone: "text-accent", bar: "bg-accent" },
-	{ id: "promotions", href: "/promotions", labelKey: "navigation.promotions", tone: "text-amber-500", bar: "bg-amber-500" },
-	{ id: "transactions", href: "/transactions", labelKey: "navigation.transactions", tone: "text-emerald-500", bar: "bg-emerald-500" },
+	{ id: "inbox", href: CATEGORY_HREFS.inbox, labelKey: "navigation.general", tone: "text-accent", bar: "bg-accent" },
+	{ id: "promotions", href: CATEGORY_HREFS.promotions, labelKey: "navigation.promotions", tone: "text-amber-500", bar: "bg-amber-500" },
+	{ id: "transactions", href: CATEGORY_HREFS.transactions, labelKey: "navigation.transactions", tone: "text-emerald-500", bar: "bg-emerald-500" },
 ];
 
 /** Height of the phone bar; the floating Compose button and the toasts sit above it while it is on screen. */
 const BAR_HEIGHT = "3.5rem";
 /** Tailwind's `md` breakpoint, below which the bar shows. */
 const PHONE_QUERY = "(max-width: 767.98px)";
+
+/**
+ * Opens another tab without a router navigation. The URL changes through the History API, which the router follows
+ * (`usePathname`), so the Inbox layout stays mounted and only the list swaps, without waiting for the server. A
+ * modified click (new tab, new window) keeps the link's own behaviour, and so does the tab already open.
+ */
+function switchTab(event: MouseEvent<HTMLAnchorElement>, href: string) {
+	if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+	event.preventDefault();
+	window.history.pushState(null, "", href);
+}
 
 function unreadLabel(unread: number): string {
 	return unread > 99 ? "99+" : String(unread);
@@ -70,6 +82,7 @@ export function CategoryTabs({ active, folders, variant, className }: CategoryTa
 						<Link
 							key={tab.id}
 							href={tab.href}
+							onClick={current ? undefined : (event) => switchTab(event, tab.href)}
 							aria-current={current ? "page" : undefined}
 							className={cn(
 								"relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60 active:bg-surface-2",
@@ -103,6 +116,7 @@ export function CategoryTabs({ active, folders, variant, className }: CategoryTa
 					<Link
 						key={tab.id}
 						href={tab.href}
+						onClick={current ? undefined : (event) => switchTab(event, tab.href)}
 						aria-current={current ? "page" : undefined}
 						className={cn(
 							"group relative flex min-w-0 items-center gap-1.5 rounded-t-md px-2.5 py-2.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60 @[28rem]:gap-2 @[28rem]:px-3",

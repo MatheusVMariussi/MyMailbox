@@ -12,7 +12,7 @@ await build({
 	stdin: {
 		contents: `
 			export * from "./src/lib/promotions/ui-utils.ts";
-			export { promotionsFolderConfig } from "./src/components/messages/message-folder-configs.ts";
+			export { inboxViewConfigs, promotionsFolderConfig } from "./src/components/messages/message-folder-configs.ts";
 			export { getMessageQueryParams } from "./src/hooks/utils.ts";
 			export { applyCountsDelta } from "./src/hooks/counts-delta-utils.ts";
 			export { countsDeltaForNewMessage, parseNewMessageEvent } from "./src/hooks/message-realtime-utils.ts";
@@ -83,7 +83,10 @@ test("a failed mode save maps to its message", () => {
 
 test("the Promotions folder config", () => {
 	assert.equal(u.promotionsFolderConfig.folder, "promotions");
-	assert.equal(u.promotionsFolderConfig.hrefPrefix, "/promotions");
+	assert.equal(u.promotionsFolderConfig.hrefPrefix, "/inbox/promotions");
+	assert.equal(u.inboxViewConfigs.promotions, u.promotionsFolderConfig);
+	assert.equal(u.inboxViewConfigs.transactions.hrefPrefix, "/inbox/transactions");
+	assert.equal(u.inboxViewConfigs.inbox.hrefPrefix, "/inbox");
 	assert.equal(u.promotionsFolderConfig.titleKey, "navigation.promotions");
 	assert.equal(u.promotionsFolderConfig.emptyTextKey, "folder.empty.promotions");
 });

@@ -217,8 +217,9 @@ test("the service worker caches only the shell and build files, never API answer
 	assert.match(read("src/lib/offline/shell-cache.ts"), /SHELL_CACHE_PREFIX = "mymailbox-shell-"/);
 	assert.match(worker, /SHELL_CACHE_PREFIX = "mymailbox-shell-"/);
 	const shell = new Function(`${worker.match(/const SHELL_PATH = .*;/)[0]} return SHELL_PATH;`)();
-	for (const path of ["/inbox", "/sent", "/promotions", "/transactions", "/labels/abc", "/calendar"]) assert.ok(shell.test(path), path);
-	for (const path of ["/inbox/abc", "/transactions/abc", "/api/messages", "/settings", "/admin", "/login"]) assert.equal(shell.test(path), false, path);
+	for (const path of ["/inbox", "/sent", "/inbox/promotions", "/inbox/transactions", "/labels/abc", "/calendar"]) assert.ok(shell.test(path), path);
+	// A message URL is never a shell, and the old category paths only redirect to their new place under /inbox.
+	for (const path of ["/inbox/abc", "/inbox/transactions/abc", "/promotions", "/transactions", "/api/messages", "/settings", "/admin", "/login"]) assert.equal(shell.test(path), false, path);
 });
 
 test("bodies another tab left out of the index are swept on the first write of a page load", async () => {

@@ -11,6 +11,7 @@ import { CommandPalette } from "./command-palette";
 import { ShortcutsHelpDialog } from "./shortcuts-help-dialog";
 import { useShortcutsEnabled } from "./use-shortcuts-enabled";
 import { ShortcutsEnabledContext } from "./shortcuts-enabled-context";
+import { CATEGORY_HREFS } from "@/lib/promotions/route-utils";
 
 interface ShortcutsContextValue {
   shortcutsEnabled: boolean;
@@ -140,13 +141,13 @@ export function ShortcutsProvider({
         key: "g p",
         label: t("shortcut.goPromotions"),
         category: "Navigation",
-        action: () => router.push("/promotions"),
+        action: () => router.push(CATEGORY_HREFS.promotions),
       },
       {
         key: "g r",
         label: t("shortcut.goTransactions"),
         category: "Navigation",
-        action: () => router.push("/transactions"),
+        action: () => router.push(CATEGORY_HREFS.transactions),
       },
       {
         key: "g s",
@@ -231,7 +232,7 @@ export function ShortcutsProvider({
         category: "Navigation",
         icon: Tag,
         shortcut: "g p",
-        perform: () => router.push("/promotions"),
+        perform: () => router.push(CATEGORY_HREFS.promotions),
       },
       {
         id: "nav-transactions",
@@ -239,7 +240,7 @@ export function ShortcutsProvider({
         category: "Navigation",
         icon: Receipt,
         shortcut: "g r",
-        perform: () => router.push("/transactions"),
+        perform: () => router.push(CATEGORY_HREFS.transactions),
       },
       {
         id: "nav-starred",
