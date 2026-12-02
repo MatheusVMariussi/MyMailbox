@@ -10,6 +10,7 @@ import type { ComposeNotice, ComposeNoticeAction } from "@/components/compose/co
 import { useSidebar } from "@/components/sidebar-state";
 import { useLanguage } from "@/components/language-provider";
 import { authFetch } from "@/lib/auth/client";
+import { takePendingMailto } from "@/lib/compose/pending-mailto";
 import { cn } from "@/lib/utils";
 
 const STATUS_POLL_MS = 1000;
@@ -121,11 +122,19 @@ function ComposeNoticeToast({ notice }: { notice: ComposeNotice }) {
 
 /** `showButton` adds the phone Compose button; only the dashboard pages (mail) pass it. */
 export function FloatingComposer({ showButton = false }: { showButton?: boolean }) {
-	const { open, draftId, initialTo, openComposer, closeComposer, notice } = useCompose();
+	const { open, draftId, initial, openComposer, closeComposer, notice } = useCompose();
 	const pathname = usePathname();
 	const router = useRouter();
 	const { t } = useLanguage();
 	const { mobileOpen } = useSidebar();
+	// A mailto: link that arrived while signed out (kept on the way to sign in) opens once the app is back.
+	// The compose page is where it gets kept, so it is never taken there.
+	useEffect(() => {
+		if (window.location.pathname.replace(/\/+$/, "") === "/compose") return;
+		const start = takePendingMailto();
+		if (start) openComposer(start);
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the signed-in app mounts
+	}, []);
 	return (
 		<>
 			{showButton && !open && !mobileOpen && (
@@ -141,7 +150,7 @@ export function FloatingComposer({ showButton = false }: { showButton?: boolean 
 				</button>
 			)}
 			{notice && <ComposeNoticeToast key={notice.id} notice={notice} />}
-			{open && <ComposeForm key={draftId ?? "new"} mode="popup" draftIdToLoad={draftId} initialTo={initialTo} onClose={() => {
+			{open && <ComposeForm key={draftId ?? "new"} mode="popup" draftIdToLoad={draftId} initial={initial} onClose={() => {
 				closeComposer();
 				if (/^\/drafts\/[^/]+\/?$/.test(pathname)) router.replace("/drafts");
 			}} />}

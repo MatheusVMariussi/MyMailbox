@@ -12,6 +12,7 @@ import {
 	takeStartupResponse,
 } from "@/lib/offline/startup-cache";
 import { startupCacheKey } from "@/lib/offline/startup-cache-utils";
+import { rememberPendingMailto } from "@/lib/compose/pending-mailto";
 import type {
 	AuthFetchOptions,
 	AuthSessionChangedDetail,
@@ -158,6 +159,8 @@ async function networkFetch(input: RequestInfo | URL, init: AuthFetchOptions): P
 
 	if (response.status === 401 && redirectOnUnauthorized && typeof window !== "undefined") {
 		clearClientSession();
+		// A mailto: link handed to the compose page waits through sign-in (pending-mailto.ts).
+		rememberPendingMailto();
 		window.location.assign("/login");
 	}
 

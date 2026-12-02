@@ -45,6 +45,7 @@ import {
 } from "./rich-text-utils";
 import { headerToRecipients, isValidRecipient, mergeRecipients, recipientsToHeader } from "./recipient-utils";
 import type { ComposeAttachment, ComposeStoredAttachment, ComposeThreading } from "./types";
+import type { ComposeStart } from "./compose-context";
 import type { ComposeAttachmentPolicy } from "./attachment-policy-types";
 
 type Toast = { type: "success" | "error"; message: string } | null;
@@ -54,13 +55,13 @@ const CC_TOGGLE = "rounded-md px-1.5 py-0.5 text-ink-muted transition-colors hov
 export function ComposeForm({
 	mode = "page",
 	draftIdToLoad,
-	initialTo,
+	initial,
 	onClose,
 }: {
 	mode?: "page" | "popup";
 	draftIdToLoad?: string | null;
-	/** Recipients a fresh composer starts with, e.g. from the Contacts page. */
-	initialTo?: string[] | null;
+	/** What a fresh composer starts with: recipients from the Contacts page, or all a mailto: link asks for. */
+	initial?: ComposeStart | null;
 	onClose?: () => void;
 }) {
 	const { t } = useLanguage();
@@ -73,16 +74,19 @@ export function ComposeForm({
 	const { projects } = useProjects();
 	const [draftId, setDraftId] = useState<string | null>(null);
 	const [saveFailed, setSaveFailed] = useState(false);
-	// Recipients handed in by the caller (Contacts "Send email", etc.) seed a fresh composer.
-	const [to, setTo] = useState<string[]>(() => (draftIdToLoad ? [] : mergeRecipients([], initialTo ?? [])));
-	const [cc, setCc] = useState<string[]>([]);
-	const [bcc, setBcc] = useState<string[]>([]);
-	const [showCc, setShowCc] = useState(false);
-	const [showBcc, setShowBcc] = useState(false);
+	// What the caller hands in (Contacts "Send email", a mailto: link) seeds a fresh composer; a draft loads its own.
+	const start = draftIdToLoad ? null : initial;
+	const [to, setTo] = useState<string[]>(() => mergeRecipients([], start?.to ?? []));
+	const [cc, setCc] = useState<string[]>(() => mergeRecipients([], start?.cc ?? []));
+	const [bcc, setBcc] = useState<string[]>(() => mergeRecipients([], start?.bcc ?? []));
+	const [showCc, setShowCc] = useState(() => !!start?.cc?.length);
+	const [showBcc, setShowBcc] = useState(() => !!start?.bcc?.length);
+	// The caret starts at the first thing still to fill in.
+	const [firstField] = useState<"to" | "subject" | "body" | null>(() => draftIdToLoad ? null : !start?.to?.length ? "to" : !start.subject ? "subject" : "body");
 	const [threading, setThreading] = useState<ComposeThreading | null>(null);
-	const [subject, setSubject] = useState("");
+	const [subject, setSubject] = useState(() => start?.subject ?? "");
 	// The body is HTML; quoted/forwarded content is kept aside and folded.
-	const [html, setHtml] = useState("");
+	const [html, setHtml] = useState(() => textToHtml(start?.body));
 	const [quotedHtml, setQuotedHtml] = useState<string | null>(null);
 	const [attachments, setAttachments] = useState<ComposeAttachment[]>([]);
 	// Attachments the draft already holds server-side (a forwarded message's files).
@@ -335,9 +339,9 @@ export function ComposeForm({
 	}, [attachments, bcc, cc, fromAddr, html, loadingDraft, quotedHtml, selectedMailbox?.id, selectedMailbox?.signature, subject, threading, to]);
 
 	useEffect(() => {
-		if (!draftIdToLoad || loadingDraft) return;
+		if ((!draftIdToLoad || loadingDraft) && firstField !== "body") return;
 		formRef.current?.querySelector<HTMLElement>("[contenteditable='true']")?.focus();
-	}, [draftIdToLoad, loadingDraft]);
+	}, [draftIdToLoad, firstField, loadingDraft]);
 
 	async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
 		event.preventDefault();
@@ -884,7 +888,7 @@ export function ComposeForm({
 				placeholder={isPhone ? undefined : t("compose.toPlaceholder")}
 				mailboxId={selectedMailbox?.id}
 				required
-				autoFocus={!draftIdToLoad}
+				autoFocus={firstField === "to"}
 				disabled={loadingDraft}
 				trailing={isPhone ? (
 					// One toggle on phones leaves the row's width to the recipients.
@@ -941,6 +945,7 @@ export function ComposeForm({
 					onChange={(event) => setSubject(event.target.value)}
 					placeholder={t("compose.subject")}
 					required
+					autoFocus={firstField === "subject"}
 					disabled={loadingDraft}
 					// Enter (the keyboard's "next") goes on to the body; inside the form it would send the message.
 					enterKeyHint="next"

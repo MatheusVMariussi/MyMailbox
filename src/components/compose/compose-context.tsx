@@ -3,6 +3,10 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { SendNoticeParts } from "./send-notice-utils";
+import type { MailtoFields } from "@/lib/compose/mailto-utils";
+
+/** What a fresh composer starts with: recipients from Contacts, or everything a mailto: link asks for. */
+export type ComposeStart = Partial<MailtoFields>;
 
 export type ComposeNoticeAction = { label: string; onClick: () => void | Promise<void> };
 
@@ -28,9 +32,9 @@ export type ComposeNoticeOptions = {
 type ComposeContextValue = {
 	open: boolean;
 	draftId: string | null;
-	/** Recipients the next fresh composer starts with, e.g. "Email contact" from the Contacts page. */
-	initialTo: string[] | null;
-	openComposer: (options?: { to?: string[] }) => void;
+	/** What the next fresh composer starts with, e.g. "Email contact" from the Contacts page or a mailto: link. */
+	initial: ComposeStart | null;
+	openComposer: (start?: ComposeStart) => void;
 	openDraftComposer: (draftId: string) => void;
 	closeComposer: () => void;
 	notice: ComposeNotice | null;
@@ -63,7 +67,7 @@ export function useCompose() {
 export function ComposeProvider({ children }: { children: ReactNode }) {
 	const [open, setOpen] = useState(false);
 	const [draftId, setDraftId] = useState<string | null>(null);
-	const [initialTo, setInitialTo] = useState<string[] | null>(null);
+	const [initial, setInitial] = useState<ComposeStart | null>(null);
 	const opener = useRef<HTMLElement | null>(null);
 
 	function rememberOpener() {
@@ -87,23 +91,23 @@ export function ComposeProvider({ children }: { children: ReactNode }) {
 			value={{
 				open,
 				draftId,
-				initialTo,
-				openComposer: (options) => {
+				initial,
+				openComposer: (start) => {
 					rememberOpener();
 					setDraftId(null);
-					setInitialTo(options?.to?.length ? options.to : null);
+					setInitial(start ?? null);
 					setOpen(true);
 				},
 				openDraftComposer: (nextDraftId) => {
 					if (!open) rememberOpener();
 					setDraftId(nextDraftId);
-					setInitialTo(null);
+					setInitial(null);
 					setOpen(true);
 				},
 				closeComposer: () => {
 					setOpen(false);
 					setDraftId(null);
-					setInitialTo(null);
+					setInitial(null);
 					const previous = opener.current;
 					opener.current = null;
 					if (previous) requestAnimationFrame(() => { if (previous.isConnected) previous.focus(); });

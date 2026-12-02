@@ -7,6 +7,7 @@ import type { AuthGuardProps } from "./auth-guard-types";
 import { LoadingTransition } from "@/components/loading-transition";
 import { saveUserTimeZonePreference } from "@/lib/time/client";
 import { ensureClientSessionKey } from "@/lib/auth/client";
+import { rememberPendingMailto } from "@/lib/compose/pending-mailto";
 
 export function AuthGuard({ children, mode = "protected", requireMailbox, requireRole, requirePrimary, requireFeature, allowAuthenticated }: AuthGuardProps) {
 	const pathname = usePathname();
@@ -26,7 +27,10 @@ export function AuthGuard({ children, mode = "protected", requireMailbox, requir
 			// The installed app opens from the session it last saw, and the server confirms it in the background.
 			const kept = peekStartupSessionInfo();
 			if (!kept || kept.isSetup === false || kept.hasMailboxes === false) return null;
-			verifyStartupSession(kept, () => router.replace("/login"));
+			verifyStartupSession(kept, () => {
+				rememberPendingMailto();
+				router.replace("/login");
+			});
 			return kept;
 		}
 
@@ -40,8 +44,11 @@ export function AuthGuard({ children, mode = "protected", requireMailbox, requir
 				}
 
 				if (response.status !== 200) {
-					if (mode === "protected" && response.status === 401) router.replace("/login");
-					else setAuthorized(true);
+					if (mode === "protected" && response.status === 401) {
+						// A mailto: link handed to the compose page waits through sign-in (pending-mailto.ts).
+						rememberPendingMailto();
+						router.replace("/login");
+					} else setAuthorized(true);
 					return;
 				}
 

@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { MAILTO_HANDLER_URL } from "@/lib/compose/mailto-utils";
 
 export default function manifest(): MetadataRoute.Manifest {
 	return {
@@ -9,6 +10,8 @@ export default function manifest(): MetadataRoute.Manifest {
 		scope: "/",
 		start_url: "/inbox",
 		display: "standalone",
+		// Desktop Chrome and Edge offer the installed app for email links (see mailto-utils).
+		protocol_handlers: [{ protocol: "mailto", url: MAILTO_HANDLER_URL }],
 		background_color: "#07080a",
 		theme_color: "#07080a",
 		icons: [

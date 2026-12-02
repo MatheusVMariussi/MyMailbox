@@ -5,6 +5,7 @@ import { InboxThreadingSettings } from "@/components/settings/inbox-threading-se
 import { RemoteContentSettings } from "@/components/settings/remote-content-settings";
 import { RecipientAddressSettings } from "@/components/settings/recipient-address-settings";
 import { ComposeDefaultsSettings } from "@/components/settings/compose-defaults-settings";
+import { MailtoHandlerSettings } from "@/components/settings/mailto-handler-settings";
 import { InboxReadingLayoutSettings } from "@/components/settings/inbox-reading-layout-settings";
 import { InboxShortcutsSettings } from "@/components/settings/inbox-shortcuts-settings";
 import { MailboxAutoReplyForm } from "@/components/settings/mailbox-auto-reply-form";
@@ -66,6 +67,9 @@ export default async function SettingsInboxPage() {
 							<p className="mt-1 text-sm text-neutral-500">{t("settingsPage.inbox.composeDescription")}</p>
 						</div>
 						<ComposeDefaultsSettings />
+						<div className="mt-3">
+							<MailtoHandlerSettings />
+						</div>
 					</div>
 					<div className="py-6 first:pt-0 last:pb-0">
 						<div className="mb-4">
