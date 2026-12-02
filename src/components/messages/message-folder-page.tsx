@@ -28,7 +28,7 @@ import { useMessageListState } from "./message-list-state";
 import { getEmptyPageOffset } from "./page-offset";
 import { SwipeableRow } from "./swipeable-row";
 import { MessageRowActionSheet } from "./message-row-action-sheet";
-import { supportsRowSheet } from "./message-row-action-sheet-utils";
+import { getRowSwipeActions, supportsRowSheet } from "./message-row-action-sheet-utils";
 import { useLongPress } from "./use-long-press";
 import { MessageListRowActions } from "./message-list-row-actions";
 import { dispatchMessageCountsDelta, toggleMessageStar } from "./message-list-row-actions-utils";
@@ -218,7 +218,8 @@ function MessageListRowComponent({
 		? <span className={cn("ms-2 inline-flex shrink-0 items-center rounded-md px-1.5 text-[11px] font-medium leading-5 ring-1 ring-inset", chipCategory === "promotions" ? "bg-amber-50 text-amber-800 ring-amber-200" : "bg-emerald-50 text-emerald-800 ring-emerald-200")}>{t(chipCategory === "promotions" ? "promotions.chip" : "transactions.chip")}</span>
 		: null;
 
-	const swipeable = compact && (config.folder === "inbox" || config.folder === "snoozed") && message.direction === "inbound";
+	// Every list swipes, following the message's own status (see getRowSwipeActions).
+	const swipe = compact ? getRowSwipeActions(config.folder, { status: message.status, direction: message.direction, snoozed: !!message.snoozedUntil }) : null;
 	// Phones have no hover rail, so holding a row opens every action for it in a bottom sheet.
 	const [sheetOpen, setSheetOpen] = useState(false);
 	const [sheetMounted, setSheetMounted] = useState(false);
@@ -269,7 +270,7 @@ function MessageListRowComponent({
 		const timestamp = message.scheduledAt ? formatScheduledSendTime(message.scheduledAt, t) : formatMessageListTimestamp(message.createdAt, todayKey);
 		const compactRow = (
 			<div
-				role={swipeable ? undefined : "listitem"}
+				role={swipe ? undefined : "listitem"}
 				data-message-row={message.id}
 				{...longPress}
 				onPointerDownCapture={(event) => {
@@ -390,23 +391,23 @@ function MessageListRowComponent({
 				onCategoryMove={moveToCategory}
 			/>
 		);
-		if (!swipeable) return <>{compactRow}{sheet}</>;
+		if (!swipe) return <>{compactRow}{sheet}</>;
 		return (
 			<>
 				<SwipeableRow
 					role="listitem"
-					startAction={{
+					startAction={swipe.readToggle ? {
 						label: read ? t("list.markUnread") : t("list.markRead"),
 						icon: read ? Mail : MailOpen,
 						className: "bg-blue-600",
 						onTrigger: () => void runRowAction(read ? "unread" : "read").catch(() => undefined),
-					}}
-					endAction={{
+					} : null}
+					endAction={swipe.trash ? {
 						label: t("common.delete"),
 						icon: Trash2,
 						className: "bg-red-600",
 						onTrigger: () => void runRowAction("trash").catch(() => undefined),
-					}}
+					} : null}
 				>
 					{compactRow}
 				</SwipeableRow>

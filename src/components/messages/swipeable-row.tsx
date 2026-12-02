@@ -13,10 +13,10 @@ type SwipeAction = {
 
 type SwipeableRowProps = {
 	children: ReactNode;
-	// Revealed when dragging left to right.
-	startAction: SwipeAction;
-	// Revealed when dragging right to left.
-	endAction: SwipeAction;
+	// Revealed when dragging left to right; null when the row has no action that way.
+	startAction: SwipeAction | null;
+	// Revealed when dragging right to left; null when the row has no action that way.
+	endAction: SwipeAction | null;
 	disabled?: boolean;
 	role?: string;
 };
@@ -30,6 +30,13 @@ export function SwipeableRow({ children, startAction, endAction, disabled, role 
 	const [dragging, setDragging] = useState(false);
 	const gesture = useRef<{ x: number; y: number; active: boolean; id: number } | null>(null);
 	const swiped = useRef(false);
+
+	// A direction without an action keeps the row in place.
+	function reachable(dx: number): number {
+		if (dx > 0) return startAction ? dx : 0;
+		if (dx < 0) return endAction ? dx : 0;
+		return 0;
+	}
 
 	function onPointerDown(event: PointerEvent<HTMLDivElement>) {
 		if (disabled || event.pointerType === "mouse") return;
@@ -52,7 +59,7 @@ export function SwipeableRow({ children, startAction, endAction, disabled, role 
 			setDragging(true);
 			event.currentTarget.setPointerCapture(event.pointerId);
 		}
-		setOffset(dx);
+		setOffset(reachable(dx));
 	}
 
 	function finish(event: PointerEvent<HTMLDivElement>) {
@@ -62,11 +69,11 @@ export function SwipeableRow({ children, startAction, endAction, disabled, role 
 		if (!current.active) return;
 		swiped.current = true;
 		setDragging(false);
-		const dx = event.clientX - current.x;
+		const dx = reachable(event.clientX - current.x);
 		setOffset(0);
 		if (event.type !== "pointercancel") {
-			if (dx >= COMMIT_DISTANCE) startAction.onTrigger();
-			else if (dx <= -COMMIT_DISTANCE) endAction.onTrigger();
+			if (dx >= COMMIT_DISTANCE) startAction?.onTrigger();
+			else if (dx <= -COMMIT_DISTANCE) endAction?.onTrigger();
 		}
 	}
 

@@ -10,7 +10,7 @@ const directory = mkdtempSync(join(root, "node_modules", "mymailbox-row-sheet-")
 after(() => rmSync(directory, { recursive: true, force: true }));
 await build({
 	stdin: {
-		contents: `export { getRowSheetActions, supportsRowSheet } from "./src/components/messages/message-row-action-sheet-utils.ts";`,
+		contents: `export { getRowSheetActions, getRowSwipeActions, supportsRowSheet } from "./src/components/messages/message-row-action-sheet-utils.ts";`,
 		resolveDir: root,
 		sourcefile: "row-sheet-entry.ts",
 	},
@@ -23,7 +23,7 @@ await build({
 	packages: "external",
 	logLevel: "silent",
 });
-const { getRowSheetActions, supportsRowSheet } = await import(pathToFileURL(join(directory, "entry.mjs")).href);
+const { getRowSheetActions, getRowSwipeActions, supportsRowSheet } = await import(pathToFileURL(join(directory, "entry.mjs")).href);
 
 test("received mail offers archive, snooze, spam and trash", () => {
 	const actions = getRowSheetActions({ status: "received", direction: "inbound", snoozed: false });
@@ -75,4 +75,26 @@ test("drafts and scheduled sends keep their tap-only rows", () => {
 	assert.equal(supportsRowSheet("drafts", "draft"), false);
 	assert.equal(supportsRowSheet("scheduled", "sent"), false);
 	assert.equal(supportsRowSheet("trash", "draft"), false);
+});
+
+test("received mail swipes in every inbox view, not only General", () => {
+	const received = { status: "received", direction: "inbound", snoozed: false };
+	for (const folder of ["inbox", "promotions", "transactions", "snoozed", "starred", "archived"]) {
+		assert.deepEqual(getRowSwipeActions(folder, received), { readToggle: true, trash: true }, folder);
+	}
+	assert.deepEqual(getRowSwipeActions("archived", { ...received, status: "archived" }), { readToggle: true, trash: true });
+});
+
+test("swipes follow the message: sent mail only goes to Trash, spam only to Trash, Trash has none", () => {
+	assert.deepEqual(getRowSwipeActions("sent", { status: "sent", direction: "outbound", snoozed: false }), { readToggle: false, trash: true });
+	assert.deepEqual(getRowSwipeActions("spam", { status: "spam", direction: "inbound", snoozed: false }), { readToggle: false, trash: true });
+	assert.equal(getRowSwipeActions("trash", { status: "trash", direction: "inbound", snoozed: false }), null);
+	// A label view or a search lists Trash rows next to others; the row decides.
+	assert.equal(getRowSwipeActions("inbox", { status: "trash", direction: "outbound", snoozed: false }), null);
+});
+
+test("rows that open the composer never swipe", () => {
+	assert.equal(getRowSwipeActions("drafts", { status: "draft", direction: "outbound", snoozed: false }), null);
+	assert.equal(getRowSwipeActions("scheduled", { status: "sent", direction: "outbound", snoozed: false }), null);
+	assert.equal(getRowSwipeActions("starred", { status: "draft", direction: "outbound", snoozed: false }), null);
 });
