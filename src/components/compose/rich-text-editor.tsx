@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { ClipboardEvent, KeyboardEvent } from "react";
+import type { ClipboardEvent, KeyboardEvent, MouseEvent } from "react";
 import {
 	Bold,
 	Italic,
@@ -21,6 +21,7 @@ import { sanitizeEmailHtml, sanitizeEditorHtml } from "@/lib/email/html";
 import type { RichTextEditorProps, ToolbarCommand } from "./rich-text-editor-types";
 
 const TOOLBAR_BUTTON = "rounded-md p-1.5 text-ink-muted transition-colors duration-150 ease-out-soft hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-50";
+const SHEET_TOOLBAR_BUTTON = "shrink-0 rounded-lg p-3 text-ink-muted transition-colors duration-150 ease-out-soft active:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-50";
 
 const COMMANDS: ToolbarCommand[] = [
 	{ command: "bold", labelKey: "editor.bold", icon: Bold },
@@ -51,6 +52,10 @@ export function RichTextEditor({
 	toolbarStart,
 	toolbarEnd,
 	footerContent,
+	sheet = false,
+	leadingContent,
+	formatOpen = false,
+	showPlaceholder = false,
 }: RichTextEditorProps) {
 	const { t } = useLanguage();
 	const editorRef = useRef<HTMLDivElement | null>(null);
@@ -149,6 +154,36 @@ export function RichTextEditor({
 		}
 	}
 
+	// With nothing written yet, a tap on the empty area below the signature writes on the first line, above
+	// it, where the browser would put the caret after the signature. A tap on the signature itself stays there.
+	function onClick(event: MouseEvent<HTMLDivElement>) {
+		const element = editorRef.current;
+		const selection = window.getSelection();
+		if (!showPlaceholder || !element || event.target !== element || !selection || !selection.isCollapsed) return;
+		const range = document.createRange();
+		range.setStart(element, 0);
+		range.collapse(true);
+		selection.removeAllRanges();
+		selection.addRange(range);
+	}
+
+	// Opening the formatting row shortens the sheet's scroll area; keep the line being written in view.
+	const sheetScrollRef = useRef<HTMLDivElement | null>(null);
+	useEffect(() => {
+		const element = editorRef.current;
+		const scroller = sheetScrollRef.current;
+		const selection = window.getSelection();
+		if (!sheet || !element || !scroller || !selection?.rangeCount || !element.contains(selection.focusNode)) return;
+		const caret = selection.getRangeAt(0).getBoundingClientRect();
+		const box = caret.height ? caret : (selection.focusNode instanceof Element ? selection.focusNode : selection.focusNode?.parentElement)?.getBoundingClientRect();
+		if (!box) return;
+		const bounds = scroller.getBoundingClientRect();
+		if (box.bottom > bounds.bottom) scroller.scrollTop += box.bottom - bounds.bottom + 12;
+		else if (box.top < bounds.top) scroller.scrollTop -= bounds.top - box.top + 12;
+	}, [formatOpen, sheet]);
+
+	// The phone sheet's formatting row takes thumbs, not a pointer: larger targets.
+	const formatButtonClass = sheet ? SHEET_TOOLBAR_BUTTON : TOOLBAR_BUTTON;
 	const formatButtons = (
 		<>
 		{COMMANDS.map((item) => (
@@ -161,7 +196,7 @@ export function RichTextEditor({
 					onMouseDown={(event) => event.preventDefault()}
 					onClick={() => run(item.command, item.value)}
 					className={cn(
-						TOOLBAR_BUTTON,
+						formatButtonClass,
 						active[item.command] && "bg-surface-3 text-ink",
 					)}
 				>
@@ -176,7 +211,7 @@ export function RichTextEditor({
 				disabled={disabled}
 				onMouseDown={(event) => event.preventDefault()}
 				onClick={openLink}
-				className={TOOLBAR_BUTTON}
+				className={formatButtonClass}
 			>
 				<Link2 className="h-4 w-4" />
 			</button>
@@ -188,7 +223,7 @@ export function RichTextEditor({
 				disabled={disabled}
 				onMouseDown={(event) => event.preventDefault()}
 				onClick={() => run("removeFormat")}
-				className={TOOLBAR_BUTTON}
+				className={formatButtonClass}
 			>
 				<RemoveFormatting className="h-4 w-4" />
 			</button>
@@ -196,47 +231,118 @@ export function RichTextEditor({
 		</>
 	);
 
+	const editable = (
+		<div
+			ref={editorRef}
+			id={id}
+			role="textbox"
+			aria-multiline="true"
+			aria-label={t("editor.messageBody")}
+			contentEditable={!disabled}
+			suppressContentEditableWarning
+			data-placeholder={placeholder}
+			onInput={emit}
+			onBlur={emit}
+			onPaste={onPaste}
+			onKeyDown={onKeyDown}
+			onClick={onClick}
+			className={cn(
+				"email-body max-w-none px-4 py-3 text-sm leading-relaxed text-ink outline-none",
+				"min-h-32 grow shrink-0 empty:before:pointer-events-none empty:before:text-ink-muted empty:before:content-[attr(data-placeholder)]",
+				// Over the first line, out of the flow, so the caret and the signature below stay where they are.
+				showPlaceholder && "relative before:pointer-events-none before:absolute before:text-ink-muted before:content-[attr(data-placeholder)]",
+				sheet && "text-base",
+				disabled && "cursor-not-allowed opacity-60",
+				editableClassName,
+			)}
+		/>
+	);
+
+	const quoted = quotedHtml && (
+		<div className="shrink-0 px-4 pb-3">
+			<button
+				type="button"
+				onClick={() => setShowQuoted((open) => !open)}
+				aria-expanded={showQuoted}
+				aria-label={showQuoted ? t("editor.hideQuoted") : t("editor.showQuoted")}
+				className="rounded-full border border-line bg-surface-2 px-2 text-xs leading-5 text-ink-muted hover:bg-surface-3 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent max-md:px-3 max-md:leading-7"
+				title={showQuoted ? t("editor.hideQuoted") : t("editor.showQuoted")}
+			>
+				•••
+			</button>
+			{showQuoted && (
+				<EmailHtmlRenderer className="mt-2" html={quotedHtml} preserveLeadingQuote />
+			)}
+		</div>
+	);
+
+	const linkPopover = linkOpen && toolbarVisible && (
+		<div
+			className={cn(
+				"absolute bottom-full z-10 mb-1 flex items-center gap-2 rounded-lg border border-line bg-surface-1 p-2 shadow-[0_12px_32px_-12px_rgb(0_0_0/0.45)]",
+				sheet ? "inset-x-2" : "left-2",
+			)}
+		>
+			<input
+				autoFocus
+				value={linkUrl}
+				onChange={(event) => setLinkUrl(event.target.value)}
+				onKeyDown={(event) => {
+					if (event.key === "Enter") {
+						event.preventDefault();
+						applyLink();
+					}
+					if (event.key === "Escape") setLinkOpen(false);
+				}}
+				placeholder="https://example.com"
+				aria-label={t("editor.insertLink")}
+				type={sheet ? "url" : "text"}
+				className={cn(
+					"h-8 rounded-md border border-line bg-surface-2 px-2 font-mono text-[13px] text-ink outline-none placeholder:text-ink-muted focus:border-accent",
+					// 16px on phones: iOS zooms into any smaller field.
+					sheet ? "h-10 min-w-0 flex-1 text-base" : "w-64",
+				)}
+			/>
+			<button type="button" onClick={applyLink} className={cn("rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700", sheet && "h-10 px-4 text-sm")}>
+				{t("editor.apply")}
+			</button>
+		</div>
+	);
+
+	if (sheet) {
+		// Phone sheet: one scroll for the fields, the body and the attachments, so a long message pushes
+		// the fields away instead of being squeezed under them; the bar stays on the keyboard.
+		return (
+			<div className={cn("flex min-h-0 flex-1 flex-col", className)}>
+				<div ref={sheetScrollRef} className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+					{leadingContent}
+					{editable}
+					{quoted}
+					{footerContent}
+				</div>
+				<div className="relative shrink-0 border-t border-line bg-surface-1">
+					{formatOpen && (
+						<div role="toolbar" aria-label={t("editor.formatting")} className="flex items-center gap-0.5 overflow-x-auto border-b border-line px-1.5 py-1 [scrollbar-width:none]">
+							{formatButtons}
+						</div>
+					)}
+					<div className={cn("flex items-center gap-1 px-1.5 py-1", toolbarClassName)}>
+						{toolbarStart}
+						{toolbarEnd}
+					</div>
+					{linkPopover}
+				</div>
+			</div>
+		);
+	}
+
 	return (
 		<div className={cn("flex min-h-0 flex-1 flex-col", className)}>
 			<div className={cn("sticky top-0 z-10 flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line bg-surface-1 px-2 py-1 md:hidden", !toolbarVisible && "hidden")}>{formatButtons}</div>
 			<div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-				<div
-					ref={editorRef}
-					id={id}
-					role="textbox"
-					aria-multiline="true"
-					aria-label={t("editor.messageBody")}
-					contentEditable={!disabled}
-					suppressContentEditableWarning
-					data-placeholder={placeholder}
-					onInput={emit}
-					onBlur={emit}
-					onPaste={onPaste}
-					onKeyDown={onKeyDown}
-					className={cn(
-						"email-body max-w-none px-4 py-3 text-sm leading-relaxed text-ink outline-none",
-						"min-h-32 grow shrink-0 empty:before:pointer-events-none empty:before:text-ink-muted empty:before:content-[attr(data-placeholder)]",
-						disabled && "cursor-not-allowed opacity-60",
-						editableClassName,
-					)}
-				/>
-				{quotedHtml && (
-					<div className="shrink-0 px-4 pb-3">
-						<button
-							type="button"
-							onClick={() => setShowQuoted((open) => !open)}
-							aria-expanded={showQuoted}
-							aria-label={showQuoted ? t("editor.hideQuoted") : t("editor.showQuoted")}
-							className="rounded-full border border-line bg-surface-2 px-2 text-xs leading-5 text-ink-muted hover:bg-surface-3 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-							title={showQuoted ? t("editor.hideQuoted") : t("editor.showQuoted")}
-						>
-							•••
-						</button>
-						{showQuoted && (
-							<EmailHtmlRenderer className="mt-2" html={quotedHtml} preserveLeadingQuote />
-						)}
-					</div>
-				)}
+				{leadingContent}
+				{editable}
+				{quoted}
 			</div>
 			{footerContent}
 			<div
@@ -251,30 +357,7 @@ export function RichTextEditor({
 						{toolbarEnd}
 					</div>
 				</div>
-				{linkOpen && toolbarVisible && (
-					<div
-						className="absolute bottom-full left-2 z-10 mb-1 flex items-center gap-2 rounded-lg border border-line bg-surface-1 p-2 shadow-[0_12px_32px_-12px_rgb(0_0_0/0.45)]"
-					>
-						<input
-							autoFocus
-							value={linkUrl}
-							onChange={(event) => setLinkUrl(event.target.value)}
-							onKeyDown={(event) => {
-								if (event.key === "Enter") {
-									event.preventDefault();
-									applyLink();
-								}
-								if (event.key === "Escape") setLinkOpen(false);
-							}}
-							placeholder="https://example.com"
-							aria-label={t("editor.insertLink")}
-							className="h-8 w-64 rounded-md border border-line bg-surface-2 px-2 font-mono text-[13px] text-ink outline-none placeholder:text-ink-muted focus:border-accent"
-						/>
-						<button type="button" onClick={applyLink} className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700">
-							{t("editor.apply")}
-						</button>
-					</div>
-				)}
+				{linkPopover}
 			</div>
 		</div>
 	);

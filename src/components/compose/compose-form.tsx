@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent } from "react";
-import { BellRing, Eye, EyeOff, Paperclip, Trash2 } from "@/components/icons";
+import { BellRing, Eye, EyeOff, Paperclip, TextFont, Trash2 } from "@/components/icons";
 import { useRouter } from "next/navigation";
 import { useLanguage } from "@/components/language-provider";
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,7 @@ import { formatScheduledSendTime } from "@/components/messages/scheduled-send-ut
 import { buildSendFormData, fetchDraft } from "./utils";
 import { ComposeAttachmentList } from "./compose-attachment-list";
 import { ComposeHeader } from "./compose-header";
-import { COMPOSE_FIELD_LABEL, COMPOSE_FIELD_ROW, COMPOSE_ICON_BUTTON, COMPOSE_PRIMARY_GLOW } from "./compose-ui-utils";
+import { COMPOSE_FIELD_LABEL, COMPOSE_FIELD_ROW, COMPOSE_ICON_BUTTON, COMPOSE_PRIMARY_GLOW, COMPOSE_SHEET_TOOL } from "./compose-ui-utils";
 import { RecipientInput } from "./recipient-input";
 import { RichTextEditor } from "./rich-text-editor";
 import { ScheduleSendMenu } from "./schedule-send-menu";
@@ -49,7 +49,7 @@ import type { ComposeAttachmentPolicy } from "./attachment-policy-types";
 
 type Toast = { type: "success" | "error"; message: string } | null;
 
-const CC_TOGGLE = "rounded-md px-1.5 py-0.5 text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+const CC_TOGGLE = "rounded-md px-1.5 py-0.5 text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent max-md:px-2.5 max-md:py-1.5 max-md:active:bg-surface-3";
 
 export function ComposeForm({
 	mode = "page",
@@ -106,6 +106,7 @@ export function ComposeForm({
 	useSheetViewport(formRef, mode === "popup");
 	const isPhone = useIsMobile();
 	const phoneSheet = mode === "popup" && isPhone;
+	const [formatOpen, setFormatOpen] = useState(false);
 	const [closing, setClosing] = useState(false);
 	const dragStart = useRef<number | null>(null);
 	const [dragY, setDragY] = useState(0);
@@ -708,6 +709,11 @@ export function ComposeForm({
 		setChosenMailboxId(option.mailbox.id);
 	}
 
+	// The placeholder also shows over a body holding only the signature, so a new message says where to write.
+	const signatureText = useMemo(() => htmlToPlainText(applyMailboxSignatureHtml("", "", selectedMailbox?.signature)).trim(), [selectedMailbox?.signature]);
+	const bodyText = useMemo(() => htmlToPlainText(html).trim(), [html]);
+	const bodyBlank = !loadingDraft && (!bodyText || bodyText === signatureText);
+
 	const attachmentContent = (
 		<ComposeAttachmentList
 			attachments={attachments}
@@ -719,8 +725,9 @@ export function ComposeForm({
 		/>
 	);
 
-	// Below md the popup is a bottom sheet: full width, anchored to the visual viewport (so the keyboard never covers the toolbar) and padded by the bottom safe area.
-	const sheetClass = "compose-sheet max-md:inset-x-0 max-md:bottom-[var(--sheet-bottom,0px)] max-md:left-0 max-md:right-0 max-md:top-auto max-md:z-50 max-md:h-[var(--sheet-height,100dvh)] max-md:w-full max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:border-0 max-md:pt-[env(safe-area-inset-top)] max-md:pb-[var(--sheet-pad,max(var(--safe-area-bottom),1rem))]";
+	// Below md the popup is a full-screen sheet over the visual viewport (useSheetViewport), so neither the
+	// keyboard nor a zoomed page can push its controls off screen; it pads for the notch and home indicator.
+	const sheetClass = "compose-sheet max-md:left-[var(--sheet-left,0px)] max-md:right-auto max-md:top-[var(--sheet-top,0px)] max-md:bottom-auto max-md:z-50 max-md:h-[var(--sheet-height,100dvh)] max-md:w-[var(--sheet-width,100%)] max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:border-0 max-md:pt-[env(safe-area-inset-top)] max-md:pb-[var(--sheet-pad,var(--safe-area-bottom))]";
 	// A floating window lifts off the page with a soft offset shadow; it enters with a short fade and scale on
 	// desktop (opacity and scale only, so switching to the modal never animates its position).
 	const windowSurface = "border border-line bg-surface-1 text-ink";
@@ -735,27 +742,246 @@ export function ComposeForm({
 				: cn("fixed bottom-0 right-8 z-40 flex h-[min(540px,calc(100vh-88px))] w-[min(580px,calc(100vw-32px))] origin-bottom-right flex-col overflow-hidden rounded-t-xl", windowSurface, floatingShadow, enterMotion, sheetClass)
 			: cn("relative flex h-full min-h-[720px] w-full max-w-4xl flex-col overflow-hidden rounded-xl", windowSurface);
 
+	const busy = loading || loadingDraft;
+	// The phone sheet's bar takes thumbs; the desktop toolbar keeps its compact icons.
+	const toolClass = phoneSheet ? COMPOSE_SHEET_TOOL : COMPOSE_ICON_BUTTON;
+	const toolIcon = phoneSheet ? "h-5 w-5" : "h-4 w-4";
+
+	const sendControl = (
+		<div className={cn("flex shrink-0 items-center rounded-lg", COMPOSE_PRIMARY_GLOW)}>
+			<Button
+				type="submit"
+				size="sm"
+				disabled={busy || !fromAddr}
+				className="rounded-r-none px-4 font-semibold focus-visible:ring-accent focus-visible:ring-offset-surface-1 max-md:h-10 max-md:px-4 max-md:text-[15px]"
+			>
+				{loading ? t("compose.preparing") : scheduledAt ? t("compose.schedule") : t("compose.send")}
+			</Button>
+			<ScheduleSendMenu
+				disabled={busy || !fromAddr}
+				value={scheduledAt}
+				onChange={setScheduledAt}
+				mailboxId={selectedMailbox?.id}
+				from={fromAddr}
+				onApplyTemplate={({ title, html: templateHtml }) => {
+					setSubject((current) => current.trim() ? current : title);
+					setHtml((current) => (hasMeaningfulHtml(current) ? `${current}${templateHtml}` : templateHtml));
+				}}
+			/>
+		</div>
+	);
+
+	const fileInput = (
+		<Input
+			ref={attachmentInput}
+			type="file"
+			multiple
+			className="hidden"
+			onChange={(event) => addAttachments(event.target.files)}
+		/>
+	);
+	const attachButton = (
+		<Tooltip label={t("compose.attachTooltip", { max: attachmentPolicy.maxMb })}>
+			<button
+				type="button"
+				aria-label={t("compose.attachFiles")}
+				onClick={() => attachmentInput.current?.click()}
+				disabled={busy}
+				className={toolClass}
+			>
+				<Paperclip className={toolIcon} />
+			</button>
+		</Tooltip>
+	);
+	const trackButton = (
+		<Tooltip label={trackOpens ? t("compose.trackOpensOn") : t("compose.trackOpensOff")}>
+			<button
+				type="button"
+				aria-label={t("compose.trackOpens")}
+				aria-pressed={trackOpens}
+				onClick={() => setTrackOpens(!trackOpens)}
+				disabled={busy}
+				className={cn(toolClass, trackOpens && "text-accent hover:text-accent")}
+			>
+				{trackOpens ? <Eye className={toolIcon} /> : <EyeOff className={toolIcon} />}
+			</button>
+		</Tooltip>
+	);
+	const followUpButton = (
+		<Tooltip label={followUpDays ? t("followUp.remindOn", { when: t(followUpOptionKey(followUpDays)) }) : t("followUp.remindMe")}>
+			<FollowUpMenu
+				disabled={busy}
+				onPick={setFollowUpDays}
+				onClear={followUpDays ? () => setFollowUpDays(null) : undefined}
+				trigger={
+					<button
+						type="button"
+						aria-label={t("followUp.remindMe")}
+						className={cn(toolClass, followUpDays && "text-warm hover:text-warm")}
+					>
+						<BellRing className={toolIcon} />
+					</button>
+				}
+			/>
+		</Tooltip>
+	);
+	const deleteButton = (
+		<Tooltip label={t("compose.deleteDraft")}>
+			<button
+				type="button"
+				aria-label={t("compose.deleteDraft")}
+				onClick={() => void deleteDraftAndClose()}
+				disabled={busy || deletingDraft}
+				className={cn(toolClass, "hover:bg-red-50 hover:text-red-600 active:text-red-600")}
+			>
+				<Trash2 className={toolIcon} />
+			</button>
+		</Tooltip>
+	);
+	// Phone sheet: formatting is one tap away instead of a second toolbar the keyboard leaves no room for.
+	const formatToggle = (
+		<button
+			type="button"
+			aria-label={t("editor.formatting")}
+			aria-pressed={formatOpen}
+			title={t("editor.formatting")}
+			disabled={loadingDraft}
+			// Keep the caret in the body, so the keyboard stays up and formatting applies where the user was typing.
+			onMouseDown={(event) => event.preventDefault()}
+			onClick={() => setFormatOpen((open) => !open)}
+			className={cn(toolClass, formatOpen && "bg-surface-3 text-ink")}
+		>
+			<TextFont className={toolIcon} />
+		</button>
+	);
+
+	const fields = (
+		<>
+			<div className={COMPOSE_FIELD_ROW}>
+				<Label htmlFor={`${mode}-from`} className={COMPOSE_FIELD_LABEL}>{t("compose.from")}</Label>
+				<Select
+					id={`${mode}-from`}
+					value={selectedMailbox && selectedFrom ? `${selectedMailbox.id}|${selectedFrom}` : ""}
+					onChange={(event) => selectSender(event.target.value)}
+					// placeholder="Select a mailbox first"
+					required
+					disabled={loadingDraft || senderOptions.length === 0}
+					className="h-8 px-0 py-1 text-sm text-ink shadow-none focus-visible:ring-0 max-md:h-10 max-md:text-base"
+					containerClassName="-mx-2 flex-1 border-0 rounded-md transition-colors hover:bg-surface-2"
+				>
+					{senderOptions.length === 0 && <option value="">{t("compose.selectMailboxFirst")}</option>}
+					{senderOptions.map(({ mailbox, address }) => (
+						<option key={`${mailbox.id}|${address}`} value={`${mailbox.id}|${address}`}>{address}</option>
+					))}
+				</Select>
+			</div>
+			<RecipientInput
+				id={`${mode}-to`}
+				label={t("compose.to")}
+				value={to}
+				onChange={setTo}
+				// The long example does not fit a phone's row; the label says enough there.
+				placeholder={isPhone ? undefined : t("compose.toPlaceholder")}
+				mailboxId={selectedMailbox?.id}
+				required
+				autoFocus={!draftIdToLoad}
+				disabled={loadingDraft}
+				trailing={isPhone ? (
+					// One toggle on phones leaves the row's width to the recipients.
+					(!showCc || !showBcc) && (
+						<button type="button" className={CC_TOGGLE} onClick={() => { setShowCc(true); setShowBcc(true); }}>
+							{t("compose.ccBcc")}
+						</button>
+					)
+				) : (
+					<>
+						{!showCc && (
+							<button type="button" className={CC_TOGGLE} onClick={() => setShowCc(true)}>
+								{t("compose.cc")}
+							</button>
+						)}
+						{!showBcc && (
+							<button type="button" className={CC_TOGGLE} onClick={() => setShowBcc(true)}>
+								{t("compose.bcc")}
+							</button>
+						)}
+					</>
+				)}
+			/>
+			{showCc && (
+				<RecipientInput
+					id={`${mode}-cc`}
+					label={t("compose.cc")}
+					value={cc}
+					onChange={setCc}
+					placeholder={isPhone ? undefined : t("compose.ccPlaceholder")}
+					mailboxId={selectedMailbox?.id}
+					disabled={loadingDraft}
+					autoFocus={!loadingDraft && cc.length === 0}
+				/>
+			)}
+			{showBcc && (
+				<RecipientInput
+					id={`${mode}-bcc`}
+					label={t("compose.bcc")}
+					value={bcc}
+					onChange={setBcc}
+					placeholder={isPhone ? undefined : t("compose.bccPlaceholder")}
+					mailboxId={selectedMailbox?.id}
+					disabled={loadingDraft}
+					// Phones reveal Cc and Bcc together; the caret goes to Cc.
+					autoFocus={!loadingDraft && bcc.length === 0 && !isPhone}
+				/>
+			)}
+			<div className={COMPOSE_FIELD_ROW}>
+				<Label htmlFor={`${mode}-subject`} className="sr-only">{t("compose.subject")}</Label>
+				<Input
+					id={`${mode}-subject`}
+					value={subject}
+					onChange={(event) => setSubject(event.target.value)}
+					placeholder={t("compose.subject")}
+					required
+					disabled={loadingDraft}
+					// Enter (the keyboard's "next") goes on to the body; inside the form it would send the message.
+					enterKeyHint="next"
+					onKeyDown={(event) => {
+						if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+						event.preventDefault();
+						formRef.current?.querySelector<HTMLElement>("[contenteditable='true']")?.focus();
+					}}
+					className="h-8 border-0 px-0 py-1 text-[15px] font-medium text-ink shadow-none placeholder:font-normal placeholder:text-ink-muted focus-visible:ring-0 max-md:h-10 max-md:text-base"
+				/>
+			</div>
+		</>
+	);
+
+	const toastBox = toast && (
+		<div
+			role={toast.type === "error" ? "alert" : "status"}
+			className={cn(
+				"z-[60] rounded-lg px-4 py-3 text-sm font-medium shadow-lg",
+				// In the phone sheet the keyboard may cover the screen's bottom: show it under the header instead.
+				phoneSheet
+					? "absolute inset-x-3 top-[calc(env(safe-area-inset-top)+4rem)]"
+					: "fixed inset-x-6 bottom-[calc(max(5rem,calc(var(--safe-area-bottom)+4.5rem))+var(--bottom-bar-height,0px))] max-w-[calc(100vw-3rem)] md:bottom-6 md:[inset-inline-end:auto] md:[inset-inline-start:calc(var(--sidebar-width,260px)+1.5rem)]",
+				toast.type === "success" ? "bg-green-600 text-white" : "bg-red-600 text-white",
+			)}
+		>
+			{toast.message}
+		</div>
+	);
+
 	return (
 		<>
 			{mode === "popup" && modalMode && !minimized && <div className="fixed inset-0 z-40 bg-black/65 dark:bg-black/75" aria-hidden="true" />}
-			{toast && (
-				<div
-					role={toast.type === "error" ? "alert" : "status"}
-					className={cn(
-						"fixed z-[60] max-w-[calc(100vw-3rem)] rounded-lg px-4 py-3 text-sm font-medium shadow-lg",
-						"inset-x-6 bottom-[calc(max(5rem,calc(var(--safe-area-bottom)+4.5rem))+var(--bottom-bar-height,0px))] md:bottom-6 md:[inset-inline-end:auto] md:[inset-inline-start:calc(var(--sidebar-width,260px)+1.5rem)]",
-						toast.type === "success" ? "bg-green-600 text-white" : "bg-red-600 text-white",
-					)}
-				>
-					{toast.message}
-				</div>
-			)}
+			{!phoneSheet && toastBox}
 			<form onSubmit={onSubmit} className={cn(frameClass, closing && "compose-sheet-closing")} data-compose-surface={mode === "popup" ? "" : undefined} style={dragY ? { transform: `translateY(${dragY}px)`, transition: "none" } : undefined} ref={formRef} role={modalMode && !minimized ? "dialog" : mode === "popup" ? "region" : undefined} aria-modal={modalMode && !minimized || undefined} aria-label={mode === "popup" ? t("compose.dialogLabel") : undefined} onKeyDown={(event) => { if (modalMode && !minimized && event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); setModalMode(false); } }} onDragEnterCapture={minimized ? undefined : onFileDragEnter} onDragOverCapture={minimized ? undefined : onFileDragOver} onDragLeaveCapture={minimized ? undefined : onFileDragLeave} onDropCapture={minimized ? undefined : onFileDrop}>
 				{draggingFiles && !minimized && (
 					<div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-[inherit] border-2 border-dashed border-accent bg-accent-soft/90 text-sm font-medium text-accent" aria-hidden="true">
 						{t("compose.dropFiles")}
 					</div>
 				)}
+				{phoneSheet && toastBox}
 				<ComposeHeader
 					title={loadingDraft
 						? t("compose.title.loading")
@@ -775,187 +1001,43 @@ export function ComposeForm({
 					onToggleModal={() => { if (minimized) setMinimized(false); setModalMode((current) => !current); }}
 					onClose={dismiss}
 					sheetDrag={sheetDrag}
+					sheet={phoneSheet}
+					actions={phoneSheet ? sendControl : undefined}
 				/>
 				<div className={cn("flex min-h-0 flex-1 flex-col", minimized && "hidden")}>
-				<div className={COMPOSE_FIELD_ROW}>
-					<Label htmlFor={`${mode}-from`} className={COMPOSE_FIELD_LABEL}>{t("compose.from")}</Label>
-					<Select
-						id={`${mode}-from`}
-						value={selectedMailbox && selectedFrom ? `${selectedMailbox.id}|${selectedFrom}` : ""}
-						onChange={(event) => selectSender(event.target.value)}
-						// placeholder="Select a mailbox first"
-						required
-						disabled={loadingDraft || senderOptions.length === 0}
-						className="h-8 px-0 py-1 text-sm text-ink shadow-none focus-visible:ring-0"
-						containerClassName="-mx-2 flex-1 border-0 rounded-md transition-colors hover:bg-surface-2"
-					>
-						{senderOptions.length === 0 && <option value="">{t("compose.selectMailboxFirst")}</option>}
-						{senderOptions.map(({ mailbox, address }) => (
-							<option key={`${mailbox.id}|${address}`} value={`${mailbox.id}|${address}`}>{address}</option>
-						))}
-					</Select>
-				</div>
-				<RecipientInput
-					id={`${mode}-to`}
-					label={t("compose.to")}
-					value={to}
-					onChange={setTo}
-					placeholder={t("compose.toPlaceholder")}
-					mailboxId={selectedMailbox?.id}
-					required
-					autoFocus={!draftIdToLoad}
-					disabled={loadingDraft}
-					trailing={
-						<>
-							{!showCc && (
-								<button type="button" className={CC_TOGGLE} onClick={() => setShowCc(true)}>
-									{t("compose.cc")}
-								</button>
-							)}
-							{!showBcc && (
-								<button type="button" className={CC_TOGGLE} onClick={() => setShowBcc(true)}>
-									{t("compose.bcc")}
-								</button>
-							)}
-						</>
-					}
-				/>
-				{showCc && (
-					<RecipientInput
-						id={`${mode}-cc`}
-						label={t("compose.cc")}
-						value={cc}
-						onChange={setCc}
-						placeholder={t("compose.ccPlaceholder")}
-						mailboxId={selectedMailbox?.id}
+					{!phoneSheet && fields}
+					<Label htmlFor={`${mode}-text`} className="sr-only">{t("compose.body")}</Label>
+					<RichTextEditor
+						id={`${mode}-text`}
+						value={html}
+						onChange={setHtml}
+						quotedHtml={quotedHtml}
 						disabled={loadingDraft}
-						autoFocus={!loadingDraft && cc.length === 0}
+						placeholder={t("compose.bodyPlaceholder")}
+						showPlaceholder={bodyBlank}
+						footerContent={attachmentContent}
+						sheet={phoneSheet}
+						leadingContent={phoneSheet ? fields : undefined}
+						formatOpen={formatOpen}
+						toolbarStart={phoneSheet ? (
+							<>
+								{formatToggle}
+								{attachButton}
+								{trackButton}
+								{followUpButton}
+							</>
+						) : sendControl}
+						toolbarEnd={
+							<>
+								{fileInput}
+								{!phoneSheet && attachButton}
+								{!phoneSheet && trackButton}
+								{!phoneSheet && followUpButton}
+								<span className={cn("flex-1", !phoneSheet && "max-md:hidden")} />
+								{deleteButton}
+							</>
+						}
 					/>
-				)}
-				{showBcc && (
-					<RecipientInput
-						id={`${mode}-bcc`}
-						label={t("compose.bcc")}
-						value={bcc}
-						onChange={setBcc}
-						placeholder={t("compose.bccPlaceholder")}
-						mailboxId={selectedMailbox?.id}
-						disabled={loadingDraft}
-						autoFocus={!loadingDraft && bcc.length === 0}
-					/>
-				)}
-				<div className={COMPOSE_FIELD_ROW}>
-					<Label htmlFor={`${mode}-subject`} className="sr-only">{t("compose.subject")}</Label>
-					<Input
-						id={`${mode}-subject`}
-						value={subject}
-						onChange={(event) => setSubject(event.target.value)}
-						placeholder={t("compose.subject")}
-						required
-						disabled={loadingDraft}
-						className="h-8 border-0 px-0 py-1 text-[15px] font-medium text-ink shadow-none placeholder:font-normal placeholder:text-ink-muted focus-visible:ring-0"
-					/>
-				</div>
-				<Label htmlFor={`${mode}-text`} className="sr-only">{t("compose.body")}</Label>
-				<RichTextEditor
-					id={`${mode}-text`}
-					value={html}
-					onChange={setHtml}
-					quotedHtml={quotedHtml}
-					disabled={loadingDraft}
-					placeholder={t("compose.bodyPlaceholder")}
-					footerContent={attachmentContent}
-					toolbarStart={
-						<div className="flex items-center max-md:contents">
-							<Button type="button" variant="secondary" size="sm" onClick={dismiss} className="bg-surface-2 text-ink hover:bg-surface-3 md:hidden max-md:h-10 max-md:px-3.5 max-md:text-[15px]">
-								{t("common.cancel")}
-							</Button>
-							<div className={cn("flex items-center rounded-lg max-md:order-last max-md:ml-auto", COMPOSE_PRIMARY_GLOW)}>
-								<Button
-									type="submit"
-									size="sm"
-									disabled={loading || loadingDraft || !fromAddr}
-									className="rounded-r-none px-4 font-semibold focus-visible:ring-accent focus-visible:ring-offset-surface-1 max-md:h-10 max-md:px-5 max-md:text-[15px]"
-								>
-									{loading ? t("compose.preparing") : scheduledAt ? t("compose.schedule") : t("compose.send")}
-								</Button>
-								<ScheduleSendMenu
-									disabled={loading || loadingDraft || !fromAddr}
-									value={scheduledAt}
-									onChange={setScheduledAt}
-									mailboxId={selectedMailbox?.id}
-									from={fromAddr}
-									onApplyTemplate={({ title, html: templateHtml }) => {
-										setSubject((current) => current.trim() ? current : title);
-										setHtml((current) => (hasMeaningfulHtml(current) ? `${current}${templateHtml}` : templateHtml));
-									}}
-								/>
-							</div>
-						</div>
-					}
-					toolbarEnd={
-						<>
-								<Input
-								ref={attachmentInput}
-								type="file"
-								multiple
-								className="hidden"
-								onChange={(event) => addAttachments(event.target.files)}
-							/>
-							<Tooltip label={t("compose.attachTooltip", { max: attachmentPolicy.maxMb })}>
-								<button
-									type="button"
-									aria-label={t("compose.attachFiles")}
-									onClick={() => attachmentInput.current?.click()}
-									disabled={loading || loadingDraft}
-									className={COMPOSE_ICON_BUTTON}
-								>
-									<Paperclip className="h-4 w-4" />
-								</button>
-							</Tooltip>
-							<Tooltip label={trackOpens ? t("compose.trackOpensOn") : t("compose.trackOpensOff")}>
-								<button
-									type="button"
-									aria-label={t("compose.trackOpens")}
-									aria-pressed={trackOpens}
-									onClick={() => setTrackOpens(!trackOpens)}
-									disabled={loading || loadingDraft}
-									className={cn(COMPOSE_ICON_BUTTON, trackOpens && "text-accent hover:text-accent")}
-								>
-									{trackOpens ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-								</button>
-							</Tooltip>
-							<Tooltip label={followUpDays ? t("followUp.remindOn", { when: t(followUpOptionKey(followUpDays)) }) : t("followUp.remindMe")}>
-								<FollowUpMenu
-									disabled={loading || loadingDraft}
-									onPick={setFollowUpDays}
-									onClear={followUpDays ? () => setFollowUpDays(null) : undefined}
-									trigger={
-										<button
-											type="button"
-											aria-label={t("followUp.remindMe")}
-											className={cn(COMPOSE_ICON_BUTTON, followUpDays && "text-warm hover:text-warm")}
-										>
-											<BellRing className="h-4 w-4" />
-										</button>
-									}
-								/>
-							</Tooltip>
-							<span className="flex-1 max-md:hidden" />
-							<Tooltip label={t("compose.deleteDraft")}>
-								<button
-									type="button"
-									aria-label={t("compose.deleteDraft")}
-									onClick={() => void deleteDraftAndClose()}
-									disabled={loading || loadingDraft || deletingDraft}
-									className={cn(COMPOSE_ICON_BUTTON, "hover:bg-red-50 hover:text-red-600")}
-								>
-									<Trash2 className="h-4 w-4" />
-								</button>
-							</Tooltip>
-						</>
-					}
-				/>
 				</div>
 			</form>
 		</>

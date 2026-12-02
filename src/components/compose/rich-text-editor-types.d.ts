@@ -18,6 +18,15 @@ export type RichTextEditorProps = {
 	toolbarStart?: React.ReactNode;
 	toolbarEnd?: React.ReactNode;
 	footerContent?: React.ReactNode;
+	/**
+	 * The phone compose sheet: `leadingContent` (the From, To and Subject rows), the body and `footerContent`
+	 * scroll together above a fixed bottom bar, and the formatting row sits on that bar while `formatOpen`.
+	 */
+	sheet?: boolean;
+	leadingContent?: React.ReactNode;
+	formatOpen?: boolean;
+	/** Show the placeholder even though the body is not empty, e.g. when it holds only the signature. */
+	showPlaceholder?: boolean;
 };
 
 export type ToolbarCommand = {

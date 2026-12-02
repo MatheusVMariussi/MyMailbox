@@ -658,6 +658,27 @@ button {
 	border-radius: 0.75rem;
 	padding: 1rem;
 }
+/* A signature is written for white paper (a near-black name, light rules), so on the dark composer parts of
+   it vanished. Under the dark theme the composer shows it inverted with its hues kept, as notes are shown,
+   and turns images back. Display only: the HTML that is saved and sent keeps the signature's own colours. */
+.dark .email-body :is([data-mymailbox-signature], [data-mailflare-signature]) {
+	color: #202124;
+	caret-color: var(--accent);
+	filter: invert(1) hue-rotate(180deg);
+}
+.dark .email-body :is([data-mymailbox-signature], [data-mailflare-signature]) :is(img, picture, video) {
+	filter: invert(1) hue-rotate(180deg);
+}
+
+/* iOS zooms the whole page into a focused field whose text is under 16px, and stays zoomed: the phone
+   composer then ran past the screen's edges. Only iOS and iPadOS WebKit know -webkit-touch-callout, so other
+   platforms keep their sizes, and fields already set larger keep theirs. Unlayered, so it wins over the
+   text-* utilities. */
+@supports (-webkit-touch-callout: none) {
+	:is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="button"], [type="submit"], [type="reset"], [type="image"], [type="hidden"]), textarea, select, [contenteditable]:not([contenteditable="false"])):not(.text-lg, .text-xl, .text-2xl, .text-3xl, .text-4xl) {
+		font-size: 16px;
+	}
+}
 
 /* On phones the settings/admin body is already white and padded, so white cards drop their own side padding to line up with the page header. */
 @media (max-width: 767px) {

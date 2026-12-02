@@ -40,6 +40,9 @@ export function RecipientInput({
 	const [suggestions, setSuggestions] = useState<ContactSuggestion[]>([]);
 	const [suggestionsOpen, setSuggestionsOpen] = useState(false);
 	const [activeIndex, setActiveIndex] = useState(-1);
+	// On phones an idle field with recipients shows only the chips; the input takes room again once focused.
+	const [focused, setFocused] = useState(false);
+	const idle = !focused && !draft && value.length > 0;
 	const requestRef = useRef(0);
 
 	const visibleSuggestions = suggestionsOpen ? filterContactSuggestions(suggestions, value) : [];
@@ -125,11 +128,12 @@ export function RecipientInput({
 	}
 
 	return (
+		// Chips wrap onto more lines; the label and the Cc/Bcc toggles stay on the first one.
 		<div
-			className={COMPOSE_FIELD_ROW}
+			className={cn(COMPOSE_FIELD_ROW, "items-start py-1.5 max-md:py-2")}
 			onClick={() => inputRef.current?.focus()}
 		>
-			<Label htmlFor={id} className={COMPOSE_FIELD_LABEL}>
+			<Label htmlFor={id} className={cn(COMPOSE_FIELD_LABEL, "leading-7 max-md:leading-8")}>
 				{label}
 			</Label>
 			<div className="relative flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
@@ -140,7 +144,7 @@ export function RecipientInput({
 							key={entry}
 							title={getEmailAddress(entry)}
 							className={cn(
-								"inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs",
+								"inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs max-md:min-h-8 max-md:py-1 max-md:pl-3 max-md:pr-1.5 max-md:text-sm",
 								valid
 									? "border-line bg-surface-2 text-ink"
 									: "border-red-200 bg-red-50 text-red-700",
@@ -151,7 +155,7 @@ export function RecipientInput({
 								<button
 									type="button"
 									aria-label={t("recipient.remove", { address: getEmailAddress(entry) })}
-									className="rounded-full p-0.5 text-ink-muted transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+									className="rounded-full p-0.5 text-ink-muted transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent max-md:p-1"
 									onClick={(event) => {
 										event.stopPropagation();
 										onChange(value.filter((item) => item !== entry));
@@ -176,8 +180,16 @@ export function RecipientInput({
 						updateDraft(event.target.value);
 					}}
 					onKeyDown={onKeyDown}
-					onBlur={() => commit()}
+					onFocus={() => setFocused(true)}
+					onBlur={() => {
+						setFocused(false);
+						commit();
+					}}
 					type="text"
+					// Phones: the address keyboard, and no capital letter forced onto the address.
+					inputMode="email"
+					autoCapitalize="none"
+					autoCorrect="off"
 					autoComplete="off"
 					autoFocus={autoFocus}
 					spellCheck={false}
@@ -190,7 +202,10 @@ export function RecipientInput({
 					aria-controls={`${id}-suggestions`}
 					aria-activedescendant={activeSuggestion ? `${id}-suggestion-${activeIndex}` : undefined}
 					aria-autocomplete="list"
-					className="h-7 min-w-32 flex-1 border-0 bg-transparent p-0 text-sm text-ink outline-none placeholder:text-ink-muted disabled:cursor-not-allowed"
+					className={cn(
+						"h-7 min-w-32 flex-1 border-0 bg-transparent p-0 text-sm text-ink outline-none placeholder:text-ink-muted disabled:cursor-not-allowed max-md:h-8 max-md:min-w-24 max-md:text-base",
+						idle && "max-md:w-0 max-md:min-w-0 max-md:flex-none",
+					)}
 				/>
 				{mailboxId && visibleSuggestions.length > 0 && (
 					<RecipientSuggestions
@@ -206,7 +221,7 @@ export function RecipientInput({
 			{trailing && (
 				// Toggles live inside the clickable row; keep their clicks from refocusing this field.
 				<div
-					className="flex shrink-0 items-center gap-0.5 text-xs text-ink-muted"
+					className="flex h-7 shrink-0 items-center gap-0.5 text-xs text-ink-muted max-md:h-8 max-md:text-sm"
 					onClick={(event) => event.stopPropagation()}
 				>
 					{trailing}

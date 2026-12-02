@@ -119,6 +119,7 @@ import {
 	Invoice01Icon as HugeInvoiceIcon,
 	TextAlignJustifyIcon as HugeTextAlignJustifyIcon,
 	TextAlignLeftIcon as HugeTextAlignLeftIcon,
+	TextFontIcon as HugeTextFontIcon,
 	TriangleAlertIcon as HugeTriangleAlertIcon,
 	UnderlineIcon as HugeUnderlineIcon,
 	Undo02Icon as HugeUndo02Icon,
@@ -291,6 +292,7 @@ export const Strikethrough = createIcon(HugeStrikethroughIcon, "Strikethrough");
 export const Tag = createIcon(HugeTagIcon, "Tag");
 export const Receipt = createIcon(HugeInvoiceIcon, "Receipt");
 export const TextAlignJustify = createIcon(HugeTextAlignJustifyIcon, "TextAlignJustify");
+export const TextFont = createIcon(HugeTextFontIcon, "TextFont");
 export const Trash2 = createIcon(HugeDelete02Icon, "Trash2");
 export const Underline = createIcon(HugeUnderlineIcon, "Underline");
 export const Undo2 = createIcon(HugeUndo02Icon, "Undo2");

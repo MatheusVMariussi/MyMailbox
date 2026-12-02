@@ -1,10 +1,14 @@
 /** Shared class names for the composer chrome, so its rows, labels and icon buttons stay one system. */
 
-/** One field row (From, To, Cc, Bcc, Subject): hairline below, label column, value. */
-export const COMPOSE_FIELD_ROW = "flex min-h-10 items-center gap-3 border-b border-line px-4 py-1";
+/** One field row (From, To, Cc, Bcc, Subject): hairline below, label column, value. Phones get 48px rows. */
+export const COMPOSE_FIELD_ROW = "flex min-h-10 items-center gap-3 border-b border-line px-4 py-1 max-md:min-h-12";
 
 /** The muted label column of a field row; wide enough for "From", "Para" and "Cco". */
-export const COMPOSE_FIELD_LABEL = "w-11 shrink-0 text-[13px] font-normal text-ink-muted";
+export const COMPOSE_FIELD_LABEL = "w-11 shrink-0 text-[13px] font-normal text-ink-muted max-md:w-12 max-md:text-[15px]";
+
+/** Buttons on the phone sheet's bottom bar, sized for a thumb (44px). */
+export const COMPOSE_SHEET_TOOL =
+	"flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-ink-muted transition-colors duration-150 ease-out-soft active:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-50";
 
 /** Ghost icon buttons in the composer toolbar. */
 export const COMPOSE_ICON_BUTTON =
