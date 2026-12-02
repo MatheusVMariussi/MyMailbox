@@ -129,14 +129,15 @@ export function FloatingComposer({ showButton = false }: { showButton?: boolean 
 	return (
 		<>
 			{showButton && !open && !mobileOpen && (
+				// The phone's Compose button is the icon alone; its name stays with assistive technology.
 				<button
 					type="button"
 					onClick={() => openComposer()}
 					aria-label={t("navigation.compose")}
-					className="fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(max(1rem,var(--safe-area-bottom))+var(--bottom-bar-height,0px))] z-30 flex h-12 items-center gap-2.5 rounded-full bg-blue-600 px-5 text-base font-semibold text-white shadow-[0_10px_28px_-10px_rgb(0_0_0/0.55)] transition-[background-color,box-shadow,scale] duration-150 ease-out-soft hover:bg-blue-700 active:scale-[0.97] active:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ground focus-visible:shadow-[0_0_24px_-4px_rgba(79,140,255,0.6)] motion-reduce:transition-none md:hidden"
+					title={t("navigation.compose")}
+					className="fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(max(1rem,var(--safe-area-bottom))+var(--bottom-bar-height,0px))] z-30 flex h-14 w-14 items-center justify-center rounded-full bg-blue-600 text-white shadow-[0_10px_28px_-10px_rgb(0_0_0/0.55)] transition-[background-color,box-shadow,scale] duration-150 ease-out-soft hover:bg-blue-700 active:scale-[0.94] active:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ground focus-visible:shadow-[0_0_24px_-4px_rgba(79,140,255,0.6)] motion-reduce:transition-none md:hidden"
 				>
-					<MailPlus size={19} />
-					{t("navigation.compose")}
+					<MailPlus size={24} aria-hidden="true" />
 				</button>
 			)}
 			{notice && <ComposeNoticeToast key={notice.id} notice={notice} />}
